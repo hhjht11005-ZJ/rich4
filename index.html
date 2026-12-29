@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>台灣地圖大富翁（1998 大富翁4 草版）</title>
+  <meta name="description" content="廖老師（水泥灰 Honda Civic 11 代）vs 冰冰（黑色 150 摩托車），36 格環島景點 1998 大富翁4 風格草版。" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="board-canvas" aria-label="台灣地圖大富翁棋盤"></canvas>
+
+    <!-- 頂部羊皮紙 HUD -->
+    <header id="hud-top">
+      <div class="hud-top-row">
+        <div id="player-0-card" class="player-card active-turn" role="button" tabindex="0" aria-label="廖老師玩家資訊">
+          <div class="p-avatar"><img id="avatar-0" src="assets/vehicles/civic.png" alt="水泥灰 Civic 11" /></div>
+          <div class="p-info">
+            <div class="p-name-line">
+              <span class="p-badge-dot" style="background:#1D6FE2"></span>
+              <span class="p-name">廖老師</span>
+              <span class="p-rolls"></span>
+            </div>
+            <div class="p-money">$18,000</div>
+            <div class="p-sub-line"><span class="p-meta">Lv1 · 剩3骰</span><span class="p-sub">0地</span></div>
+          </div>
+        </div>
+
+        <div class="center-ribbon">
+          <div class="status-bar">
+            <span class="status-date" id="hud-date">2026/12/29</span>
+            <span id="hud-day">第1天</span>
+            <span id="hud-price" class="status-price">物價×1.0</span>
+          </div>
+          <div class="mini-tools">
+            <button id="btn-camera" class="mini-btn" type="button">跟隨</button>
+            <button id="btn-collection" class="mini-btn" type="button">收集冊</button>
+            <button id="btn-account" class="mini-btn" type="button">帳號</button>
+            <button id="btn-log" class="mini-btn" type="button">紀錄</button>
+            <button id="btn-season" class="mini-btn" type="button">賽季</button>
+            <button id="btn-mute" class="mini-btn" type="button">音效</button>
+          </div>
+        </div>
+
+        <div id="player-1-card" class="player-card" role="button" tabindex="0" aria-label="冰冰玩家資訊">
+          <div class="p-avatar"><img id="avatar-1" src="assets/vehicles/moto.png" alt="黑色 150 摩托車" /></div>
+          <div class="p-info">
+            <div class="p-name-line">
+              <span class="p-rolls"></span>
+              <span class="p-name">冰冰</span>
+              <span class="p-badge-dot" style="background:#D63638"></span>
+            </div>
+            <div class="p-money">$18,000</div>
+            <div class="p-sub-line"><span class="p-meta">Lv1 · 剩3骰</span><span class="p-sub">0地</span></div>
+          </div>
+        </div>
+      </div>
+      <div id="guest-banner">訪客觀看模式 — 已停用擲骰與操作，並隱藏私人旅遊照片與自訂題</div>
+    </header>
+
+    <!-- 底部置中控制區 -->
+    <footer id="hud-bottom">
+      <div class="control-dock">
+        <span id="turn-tag" class="turn-tag" style="background:#1D6FE2">廖老師回合</span>
+        <div class="dice-picker" role="group" aria-label="選擇骰子數量">
+          <button class="dice-opt selected" data-dice="1" type="button">1骰<small>∞</small></button>
+          <button class="dice-opt" data-dice="2" type="button">2骰<small>2</small></button>
+          <button class="dice-opt" data-dice="3" type="button">3骰<small>1</small></button>
+        </div>
+        <button id="btn-go" type="button">GO</button>
+        <div id="dice-result" aria-live="polite"><span class="die-placeholder">待擲骰</span></div>
+      </div>
+    </footer>
+
+    <!-- 棕色木框對話框 -->
+    <div id="modal-backdrop" role="dialog" aria-modal="true">
+      <div id="modal-box"></div>
+    </div>
+
+    <div id="toast-msg" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
