@@ -3,6 +3,7 @@
  * 載入所有圖像資源後才隱藏載入提示，避免假進度與跳動；若有未結算 `pendingTurn` 自動續玩！
  */
 import { GameState } from './engine/gameState.js';
+import { OnlineSessionManager } from './cloud/onlineClient.js';
 import { audioFx } from './engine/audioFx.js';
 import { BoardRenderer } from './render/boardRenderer.js';
 import { UIController } from './render/uiController.js';
@@ -57,6 +58,9 @@ async function boot() {
 
   if (loadingText) loadingText.textContent = '正在載入台灣地圖與立體素材…';
 
+  const localGame = new GameState({ persistLocal: true });
+  const onlineSession = new OnlineSessionManager(localGame);
+
   const [mapImg, bImgs, sbEntries, cEntries, vEntries] = await Promise.all([
     loadImage(srcs.map),
     Promise.all(srcs.buildings.map(loadImage)),
@@ -64,6 +68,11 @@ async function boot() {
     Promise.all(Object.entries(srcs.characters).map(async ([k, s]) => [k, await loadImage(s)])),
     Promise.all(Object.entries(srcs.vehicles).map(async ([k, s]) => [k, await loadImage(s)]))
   ]);
+
+  if (loadingText && location.protocol !== 'file:') {
+    loadingText.textContent = '正在同步最新對局狀態…';
+  }
+  await onlineSession.init();
 
   const loadedAssets = {
     map: mapImg,
@@ -73,32 +82,38 @@ async function boot() {
     vehicles: Object.fromEntries(vEntries)
   };
 
-  const game = new GameState();
+  const activeGame = onlineSession.getActiveGame();
   const canvas = document.getElementById('board-canvas');
   let ui = null;
-  const renderer = new BoardRenderer(canvas, game, loadedAssets, (tile) => {
+  const renderer = new BoardRenderer(canvas, activeGame, loadedAssets, (tile) => {
     if (ui) ui.openTileInspector(tile);
   });
-  ui = new UIController(game, renderer, srcs);
+  ui = new UIController(activeGame, renderer, srcs, onlineSession);
   audioFx.bindAutoStart();
   renderer.start();
 
-  // 隱藏載入遮罩（此時所有圖像與狀態已就緒，無假進度）
+  // 隱藏載入遮罩（此時所有圖像與對局狀態已就緒，無假進度）
   if (loadingOverlay) {
     loadingOverlay.classList.add('is-hidden');
     setTimeout(() => loadingOverlay.remove(), 260);
   }
 
-  window.__RICH4_DEBUG__ = {
-    game,
+  const dbg = {
+    game: activeGame,
+    localGame,
+    onlineSession,
     renderer,
     ui,
     assets: loadedAssets,
     audioFx
   };
+  onlineSession.onModeChange(() => {
+    dbg.game = onlineSession.getActiveGame();
+  });
+  window.__RICH4_DEBUG__ = dbg;
 
   // 若先前在待決事件／購地／答題期間重新整理，立即恢復原流程（P0 #2）
-  if (game.state.pendingTurn) {
+  if (activeGame.state.pendingTurn && (!onlineSession.isOnlineMode() || activeGame.canActiveRoleAct())) {
     ui.resumePendingTurn();
   }
 }

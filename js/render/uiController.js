@@ -16,16 +16,18 @@ import { CHARACTER_PROFILES } from '../data/cardsData.js';
 import { audioFx } from '../engine/audioFx.js';
 
 export class UIController {
-  constructor(gameState, renderer, assetSrcs) {
+  constructor(gameState, renderer, assetSrcs, onlineSession = null) {
     this.game = gameState;
     this.renderer = renderer;
     this.assetSrcs = assetSrcs;
+    this.online = onlineSession;
 
     this.el = {
       hudTop: document.getElementById('hud-top'),
       hudBottom: document.getElementById('hud-bottom'),
       p0Card: document.getElementById('player-0-card'),
       p1Card: document.getElementById('player-1-card'),
+      modeBadge: document.getElementById('hud-mode-badge'),
       dateText: document.getElementById('hud-date'),
       dayBadge: document.getElementById('hud-day'),
       priceBadge: document.getElementById('hud-price'),
@@ -46,11 +48,71 @@ export class UIController {
 
     this.isBusy = false;
     this.toastTimer = null;
+    this._unsubGame = null;
+    this._lastTurnOwnerKey = `${this.game.state.mode}:${this.game.state.currentPlayer}:${Boolean(this.game.state.pendingTurn)}`;
+
     this.bindUI();
-    this.game.onChange(() => this.updateHUD());
+    this._bindGame(this.game);
+
+    if (this.online) {
+      this.online.onModeChange(() => {
+        const nextGame = this.online.getActiveGame();
+        this._bindGame(nextGame);
+        this.renderer.game = nextGame;
+        this.renderer.syncPlayerVisualsImmediate();
+        this.isBusy = false;
+        this.updateHUD();
+        this.showToast(this.isOnline() ? '已切換至：線上正式局' : '已切換至：本機試玩');
+        if (this.isOnline() && nextGame.state.pendingTurn && nextGame.canActiveRoleAct()) {
+          this.resumePendingTurn();
+        }
+      });
+
+      this.online.onAuthChange(() => {
+        this.updateHUD();
+      });
+
+      this.online.onSync(({ source, changed }) => {
+        if (!this.isOnline()) return;
+        const turnKey = `${this.game.state.mode}:${this.game.state.currentPlayer}:${Boolean(this.game.state.pendingTurn)}`;
+        const switchedToMyTurn =
+          changed &&
+          source === 'live' &&
+          this.game.canActiveRoleAct() &&
+          turnKey !== this._lastTurnOwnerKey &&
+          !this.game.state.pendingTurn;
+        this._lastTurnOwnerKey = turnKey;
+
+        if (!this.isBusy) {
+          this.renderer.syncPlayerVisualsImmediate();
+          this.updateHUD();
+          if (switchedToMyTurn) {
+            this.showToast('輪到你了！請擲骰前進～');
+          } else if (
+            source === 'live' &&
+            this.game.state.pendingTurn &&
+            this.game.canActiveRoleAct() &&
+            !this.el.modalBackdrop.classList.contains('open')
+          ) {
+            this.resumePendingTurn();
+          }
+        }
+      });
+    }
+
     this.updateHUD();
     setTimeout(() => this.syncSafeInsets(), 60);
     window.addEventListener('resize', () => setTimeout(() => this.syncSafeInsets(), 60));
+  }
+
+  _bindGame(gameObj) {
+    if (this._unsubGame) this._unsubGame();
+    this.game = gameObj;
+    this._unsubGame = this.game.onChange(() => this.updateHUD());
+  }
+
+  isOnline() {
+    return Boolean(this.online && this.online.isOnlineMode());
   }
 
   syncSafeInsets() {
@@ -83,7 +145,8 @@ export class UIController {
 
     this.el.motionBtn?.addEventListener('click', () => {
       const next = !this.game.state.settings.reducedMotion;
-      this.game.setReducedMotion(next);
+      if (this.isOnline()) this.online.setLocalReducedMotion(next);
+      else this.game.setReducedMotion(next);
       this.showToast(next ? '已開啟：減少動畫' : '已恢復：標準動畫');
     });
 
@@ -100,9 +163,22 @@ export class UIController {
     });
 
     this.el.diceBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         if (this.isBusy || this.game.state.pendingTurn) return;
         const cnt = Number(btn.dataset.dice);
+        if (this.isOnline()) {
+          if (!this.game.canActiveRoleAct()) {
+            this.showToast(this.game.isGuestView() ? '訪客模式僅供觀戰喔！' : '現在不是你的回合～');
+            return;
+          }
+          const res = await this.online.dispatchAction('selectDice', { count: cnt });
+          if (!res.ok) {
+            this.showToast(res.error || (cnt === 2 ? '雙骰卡不足！' : '三骰卡不足！'));
+          } else {
+            audioFx.playUiClick();
+          }
+          return;
+        }
         if (!this.game.setSelectedDiceCount(cnt)) {
           this.showToast(cnt === 2 ? '雙骰卡不足！' : '三骰卡不足！');
         } else {
@@ -141,8 +217,15 @@ export class UIController {
   updateHUD() {
     const s = this.game.state;
     const isGuest = this.game.isGuestView();
+    const isOnline = this.isOnline();
     const canAct = this.game.canActiveRoleAct();
     const hasPending = Boolean(s.pendingTurn);
+
+    if (this.el.modeBadge) {
+      this.el.modeBadge.textContent = isOnline ? '線上' : '試玩';
+      this.el.modeBadge.classList.toggle('is-online', isOnline);
+      this.el.modeBadge.classList.toggle('is-local', !isOnline);
+    }
 
     for (let i = 0; i < 2; i++) {
       const p = s.players[i];
@@ -214,9 +297,23 @@ export class UIController {
       }
     });
 
-    this.el.guestBanner.classList.toggle('show', isGuest);
+    const onlineUnclaimed = isOnline && (!s.account.liaoClaimed || s.account.bingbingStatus !== 'approved');
+    const showBanner = isGuest || onlineUnclaimed;
+    if (showBanner) {
+      this.el.guestBanner.textContent = isGuest
+        ? '訪客觀看模式 — 已鎖定擲骰、建造與重置權限，並隱藏私人旅遊照片與自訂題'
+        : '線上正式局尚未開局 — 請至「帳號」完成廖老師認領並核准冰冰一次';
+    }
+    this.el.guestBanner.classList.toggle('show', showBanner);
+
     this.el.goBtn.disabled = this.isBusy || hasPending || !canAct || ap.rollsLeft <= 0;
-    this.el.goBtn.textContent = isGuest ? '觀戰' : hasPending ? '待決' : this.isBusy ? '...' : 'GO';
+    if (isGuest) this.el.goBtn.textContent = '觀戰';
+    else if (onlineUnclaimed) this.el.goBtn.textContent = '待開局';
+    else if (isOnline && !canAct && !hasPending && ap.rollsLeft > 0) this.el.goBtn.textContent = '等候';
+    else if (isOnline && ap.rollsLeft <= 0 && !hasPending) this.el.goBtn.textContent = '明日';
+    else if (hasPending) this.el.goBtn.textContent = '待決';
+    else if (this.isBusy) this.el.goBtn.textContent = '...';
+    else this.el.goBtn.textContent = 'GO';
 
     // 骰面顯示：只在當前待機且無待決回合時清空為「待擲骰」，避免殘留上一位點數造成誤導
     if (!this.isBusy) {
@@ -293,8 +390,25 @@ export class UIController {
     }
 
     this.isBusy = true;
-    const pt = this.game.beginTurnRoll(forcedDice, opts);
+    let pt = null;
+    if (this.isOnline()) {
+      this.el.diceResult.classList.add('is-shaking');
+      this.el.diceResult.innerHTML = `<span class="die-placeholder">擲骰中…</span>`;
+      const res = await this.online.dispatchAction('roll');
+      if (!res.ok) {
+        this.el.diceResult.classList.remove('is-shaking');
+        this.isBusy = false;
+        this.updateHUD();
+        this.showToast(res.error || '擲骰失敗，請重試。');
+        return null;
+      }
+      pt = this.game.state.pendingTurn;
+    } else {
+      pt = this.game.beginTurnRoll(forcedDice, opts);
+    }
+
     if (!pt) {
+      this.el.diceResult.classList.remove('is-shaking');
       this.isBusy = false;
       this.updateHUD();
       return null;
@@ -310,6 +424,7 @@ export class UIController {
       await this.renderer.animateBoardDiceRoll(pt.dice, startTile.x, startTile.y, { fast: false });
       this.el.diceResult.classList.remove('is-shaking');
     } else {
+      this.el.diceResult.classList.remove('is-shaking');
       await this.renderer.animateBoardDiceRoll(pt.dice, startTile.x, startTile.y, { fast: Boolean(opts.fast) });
     }
     this.renderDiceFaces(pt.dice, pt.sum);
@@ -329,7 +444,11 @@ export class UIController {
       this.renderer.spawnFloatingText(st.x, st.y, `起點 +$${pt.startBonus}`, '#FFD43B');
     }
 
-    this.game.markTurnAnimDone();
+    if (!this.isOnline()) {
+      this.game.markTurnAnimDone();
+    } else if (this.game.state.pendingTurn) {
+      this.game.state.pendingTurn.animDone = true;
+    }
 
     if (opts.stopAfterRoll) {
       // 供自動化測試驗證「購地視窗打開當下重整」等場景
@@ -342,7 +461,7 @@ export class UIController {
   }
 
   /**
-   * 依序消化 `pendingTurn.stepQueue`，每完成一步即寫回 localStorage。
+   * 依序消化 `pendingTurn.stepQueue`，每完成一步即寫回（本機存檔 / 線上伺服器結算）。
    */
   async processPendingQueue(opts = {}) {
     const pt = this.game.state.pendingTurn;
@@ -355,8 +474,9 @@ export class UIController {
     const passEvt = pt.stepQueue.find((s) => s.kind === 'passBy')?.event || null;
     const dateEvt = pt.stepQueue.find((s) => s.kind === 'date')?.event || null;
     const landedTile = this.game.state.tiles[pt.toPos];
+    let onlineEndInfo = null;
 
-    if (opts.skipModals) {
+    if (opts.skipModals && !this.isOnline()) {
       // 僅限快速單元測試略過彈窗
       while (this.game.state.pendingTurn?.stepQueue.length) {
         this.game.shiftPendingStep();
@@ -364,11 +484,19 @@ export class UIController {
     } else {
       while (this.game.state.pendingTurn && this.game.state.pendingTurn.stepQueue.length > 0) {
         const step = this.game.state.pendingTurn.stepQueue[0];
-        await this.executePendingStep(step, actorIdx);
+        const stepRes = await this.executePendingStep(step, actorIdx);
+        if (stepRes?.dayInfo) onlineEndInfo = stepRes.dayInfo;
+        if (stepRes?.abort) {
+          this.isBusy = false;
+          this.updateHUD();
+          return { landedTile, passEvt, dateEvt, endInfo: null, aborted: true };
+        }
       }
     }
 
-    const endInfo = this.game.completePendingTurn();
+    const endInfo = this.isOnline()
+      ? (onlineEndInfo || { newDayTriggered: false, seasonSummary: null })
+      : this.game.completePendingTurn();
     this.isBusy = false;
     this.updateHUD();
 
@@ -380,6 +508,15 @@ export class UIController {
     }
 
     return { landedTile, passEvt, dateEvt, endInfo };
+  }
+
+  async _ackOnlineStep() {
+    const res = await this.online.dispatchAction('stepAck');
+    if (!res.ok) {
+      this.showToast(res.error || '同步失敗，請稍後再試。');
+      return { abort: true };
+    }
+    return res;
   }
 
   async executePendingStep(step, actorIdx) {
@@ -404,7 +541,7 @@ export class UIController {
         badge: isHappy ? `雙人 +$${evt.amount.toLocaleString()}` : `雙人 -$${evt.amount.toLocaleString()}`,
         badgeClass: isHappy ? 'badge-gold' : 'badge-red',
         body: `
-          <p>${evt.text}</p>
+          <p>${escapeHtml(evt.text)}</p>
           <div class="effect-pill">
             廖老師：$${this.game.state.players[0].money.toLocaleString()} ｜ 冰冰：$${this.game.state.players[1].money.toLocaleString()}
           </div>
@@ -412,8 +549,9 @@ export class UIController {
         `,
         yesText: '繼續前進'
       });
+      if (this.isOnline()) return this._ackOnlineStep();
       this.game.shiftPendingStep();
-      return;
+      return null;
     }
 
     if (step.kind === 'date') {
@@ -430,29 +568,29 @@ export class UIController {
           html: `
             <div class="wood-header">
               <span class="modal-badge badge-pink">同格約會</span>
-              <h3>${step.event.title}</h3>
+              <h3>${escapeHtml(step.event.title)}</h3>
             </div>
             <div class="wood-body">
               <div class="date-meta-strip">
-                <span class="date-loc-pill">地點：${tile.name}</span>
-                <span class="date-bond-pill">默契 Lv${bond.level}・${bond.title}</span>
+                <span class="date-loc-pill">地點：${escapeHtml(tile.name)}</span>
+                <span class="date-bond-pill">默契 Lv${bond.level}・${escapeHtml(bond.title)}</span>
               </div>
               <div class="date-avatars">
                 <img src="${this.assetSrcs.vehicles.civic}" alt="廖老師開車" />
                 <span class="date-heart">♥</span>
                 <img src="${this.assetSrcs.vehicles.moto}" alt="冰冰騎車" />
               </div>
-              <p>${step.event.text}</p>
+              <p>${escapeHtml(step.event.text)}</p>
               <div class="quiz-options">
                 ${step.event.options
                   .map(
                     (o, i) => `
                       <button class="btn-quiz-opt date-opt-btn tone-${o.tone || 'sweet'}" data-val="${i}" type="button">
                         <div class="date-opt-head">
-                          <span class="date-opt-tag tone-${o.tone || 'sweet'}">${o.tag || '約會'}</span>
-                          <strong>${o.label}</strong>
+                          <span class="date-opt-tag tone-${o.tone || 'sweet'}">${escapeHtml(o.tag || '約會')}</span>
+                          <strong>${escapeHtml(o.label)}</strong>
                         </div>
-                        <small class="date-opt-sum">${o.summary || o.desc || ''}</small>
+                        <small class="date-opt-sum">${escapeHtml(o.summary || o.desc || '')}</small>
                       </button>`
                   )
                   .join('')}
@@ -460,22 +598,33 @@ export class UIController {
             </div>
           `
         });
-        const opt = step.event.options[Number(idxStr)] || step.event.options[0];
-        res = this.game.resolveDateOption(opt, actorIdx, tile.id, step.event);
-        if (!res) {
-          this.game.shiftPendingStep();
-          return;
+        const optIdx = Number(idxStr) || 0;
+        if (this.isOnline()) {
+          const out = await this.online.dispatchAction('dateChoose', { optionIdx: optIdx });
+          if (!out.ok) {
+            this.showToast(out.error || '約會選項同步失敗');
+            return { abort: true };
+          }
+          res = out.dateResult || this.game.state.pendingTurn?.stepQueue[0]?.result;
+        } else {
+          const opt = step.event.options[optIdx] || step.event.options[0];
+          res = this.game.resolveDateOption(opt, actorIdx, tile.id, step.event);
+          if (!res) {
+            this.game.shiftPendingStep();
+            return null;
+          }
+          step.resolved = true;
+          step.result = res;
+          this.game.updateCurrentPendingStep({ resolved: true, result: res });
         }
-        step.resolved = true;
-        step.result = res;
-        this.game.updateCurrentPendingStep({ resolved: true, result: res });
 
+        if (!res) return null;
         this.renderer.spawnHearts(tile.x, tile.y, 14);
         const floatMsg = res.actorDelta >= 0 ? `約會 +$${res.actorDelta}` : `默契 +${res.bondGain}!`;
         this.renderer.spawnFloatingText(tile.x, tile.y, floatMsg, res.leveledUpBond ? '#FFD43B' : '#FF8FB1');
       }
 
-      // 階段二：雙人對話回饋與紀念卡（支援 F5 重載直接續顯，絕不重複結算）
+      // 階段二：雙人對話回饋與紀念卡（支援重載直接續顯，絕不重複結算）
       const fmtDelta = (v) => (v > 0 ? `+$${v.toLocaleString()}` : v < 0 ? `-$${Math.abs(v).toLocaleString()}` : '$0');
       const nextBondTxt = res.afterBond?.nextLevel
         ? `${res.afterBond.points}/${res.afterBond.nextLevel.minPoints}`
@@ -486,25 +635,25 @@ export class UIController {
         html: `
           <div class="wood-header">
             <span class="modal-badge badge-pink">約會紀念</span>
-            <h3>${res.outcomeTitle}</h3>
+            <h3>${escapeHtml(res.outcomeTitle)}</h3>
           </div>
           <div class="wood-body">
             <div class="date-dialogue">
               <div class="date-line">
                 <span class="date-speaker p0">廖老師</span>
-                <span>「${res.liaoLine}」</span>
+                <span>「${escapeHtml(res.liaoLine)}」</span>
               </div>
               <div class="date-line">
                 <span class="date-speaker p1">冰冰</span>
-                <span>「${res.bingLine}」</span>
+                <span>「${escapeHtml(res.bingLine)}」</span>
               </div>
             </div>
-            <p>${res.desc}</p>
+            <p>${escapeHtml(res.desc)}</p>
             <div class="effect-pill">
-              ${res.actorName}：<strong>${fmtDelta(res.actorDelta)}</strong> ｜ ${res.otherName}：<strong>${fmtDelta(res.otherDelta)}</strong><br/>
-              ${res.itemLabel ? `雙方道具：<strong>${res.itemLabel}</strong> ｜ ` : ''}經驗：<strong>+${res.xp} XP</strong> ｜ 默契：<strong>Lv${res.afterBond.level} ${res.afterBond.title}（${nextBondTxt}）</strong>
+              ${escapeHtml(res.actorName)}：<strong>${fmtDelta(res.actorDelta)}</strong> ｜ ${escapeHtml(res.otherName)}：<strong>${fmtDelta(res.otherDelta)}</strong><br/>
+              ${res.itemLabel ? `雙方道具：<strong>${escapeHtml(res.itemLabel)}</strong> ｜ ` : ''}經驗：<strong>+${res.xp} XP</strong> ｜ 默契：<strong>Lv${res.afterBond.level} ${escapeHtml(res.afterBond.title)}（${nextBondTxt}）</strong>
             </div>
-            ${res.leveledUpBond ? `<div class="grand-banner">默契升級！晉升「Lv${res.afterBond.level} ${res.afterBond.title}」，解鎖：${res.afterBond.perk}</div>` : ''}
+            ${res.leveledUpBond ? `<div class="grand-banner">默契升級！晉升「Lv${res.afterBond.level} ${escapeHtml(res.afterBond.title)}」，解鎖：${escapeHtml(res.afterBond.perk)}</div>` : ''}
             <p class="sub-hint">已收錄至「收集冊 → 約會紀念」</p>
           </div>
           <div class="wood-actions">
@@ -513,8 +662,16 @@ export class UIController {
         `
       });
       this.showToast(`同格約會：${res.outcomeTitle}（默契 +${res.bondGain}）`);
+      if (this.isOnline()) {
+        const out = await this.online.dispatchAction('dateChoose', { ackOutcome: true });
+        if (!out.ok) {
+          this.showToast(out.error || '同步失敗');
+          return { abort: true };
+        }
+        return out;
+      }
       this.game.shiftPendingStep();
-      return;
+      return null;
     }
 
     if (step.kind === 'info') {
@@ -527,8 +684,9 @@ export class UIController {
         body: step.body,
         yesText: step.yesText || '確定'
       });
+      if (this.isOnline()) return this._ackOnlineStep();
       this.game.shiftPendingStep();
-      return;
+      return null;
     }
 
     if (step.kind === 'card') {
@@ -540,9 +698,21 @@ export class UIController {
         sprite: this.assetSrcs.characters[step.character],
         badge: step.badge,
         badgeClass: step.badgeClass,
-        body: `<p>${step.text}</p><div class="effect-pill">${step.resultText}</div>`,
+        body: `<p>${escapeHtml(step.text)}</p><div class="effect-pill">${escapeHtml(step.resultText)}</div>`,
         yesText: step.yesText || '知道了'
       });
+      if (this.isOnline()) {
+        const out = await this._ackOnlineStep();
+        if (out.dogAdvance) {
+          let from = out.dogAdvance.fromPos;
+          for (const nextId of out.dogAdvance.extraPath) {
+            audioFx.playHop();
+            await this.renderer.animateHop(actorIdx, from, nextId, this.renderer.reducedMotion ? 20 : 145);
+            from = nextId;
+          }
+        }
+        return out;
+      }
       this.game.shiftPendingStep();
       // 若為台灣土狗追趕：插入額外移動與新停留格結算
       if (step.effect?.type === 'advance') {
@@ -556,87 +726,130 @@ export class UIController {
           }
         }
       }
-      return;
+      return null;
     }
 
     if (step.kind === 'buyLand') {
       const tile = this.game.state.tiles[step.tileId];
       // 若先前正在問答途中重新整理，直接續答！
       if (this.game.state.pendingTurn?.quizState) {
-        await this.runTileQuizFlow(tile, actorIdx, true);
-        this.game.updateCurrentPendingStep({ quizDone: true });
-        return;
+        const qRes = await this.runTileQuizFlow(tile, actorIdx, true);
+        if (qRes?.abort) return { abort: true };
+        if (!this.isOnline()) this.game.updateCurrentPendingStep({ quizDone: true });
+        return null;
       }
 
       const choice = await this.showBuyLandDialog(tile, actor, step.quizDone);
       if (choice === 'buy') {
+        if (this.isOnline()) {
+          const out = await this.online.dispatchAction('buyDecision', { decision: 'buy' });
+          if (!out.ok) {
+            this.showToast(out.error || '現金不足，先試試答題賺旅費吧！');
+            return null;
+          }
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(tile.id);
+          this.renderer.spawnFloatingText(tile.x, tile.y, '買下！', actor.color);
+          this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 12);
+          return out;
+        }
         if (this.game.buyLand(tile.id, actorIdx)) {
           audioFx.playBuild();
           this.renderer.triggerBuildPop(tile.id);
           this.renderer.spawnFloatingText(tile.x, tile.y, '買下！', actor.color);
           this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 12);
-          // 替換成「買地成功：可升級 Lv1 或直接蓋觀光工廠」（P0 #1 與 #2 皆可續玩）
+          // 替換成「買地成功：可升級 Lv1 或直接觀光入股」（P0 #1 與 #2 皆可續玩）
           this.game.replaceCurrentPendingStep({ kind: 'ownLand', tileId: tile.id, justBought: true });
-          return;
+          return null;
         }
         this.showToast('現金不足，先試試答題賺旅費吧！');
-        return;
+        return null;
       }
       if (choice === 'quiz') {
         // P0 #4：答題完明確返回購地彈窗，不會直接結束回合！
-        await this.runTileQuizFlow(tile, actorIdx, true);
-        this.game.updateCurrentPendingStep({ quizDone: true });
-        return;
+        const qRes = await this.runTileQuizFlow(tile, actorIdx, true);
+        if (qRes?.abort) return { abort: true };
+        if (!this.isOnline()) this.game.updateCurrentPendingStep({ quizDone: true });
+        return null;
+      }
+      if (this.isOnline()) {
+        const out = await this.online.dispatchAction('buyDecision', { decision: 'pass' });
+        if (!out.ok) {
+          this.showToast(out.error || '同步失敗');
+          return { abort: true };
+        }
+        return out;
       }
       this.game.shiftPendingStep();
-      return;
+      return null;
     }
 
     if (step.kind === 'ownLand') {
       const tile = this.game.state.tiles[step.tileId];
       if (this.game.state.pendingTurn?.quizState) {
-        await this.runTileQuizFlow(tile, actorIdx, false);
-        this.game.shiftPendingStep();
-        return;
+        const qRes = await this.runTileQuizFlow(tile, actorIdx, false);
+        if (qRes?.abort) return { abort: true };
+        if (!this.isOnline()) this.game.shiftPendingStep();
+        return qRes || null;
       }
 
       const grandCtx = this.game.getGrandBuildOptions(tile.id, actorIdx);
       // 停在自家夢幻遊樂園時自動領取開園慶典獎金（每次停留限領 1 次）
       if (!step.justBought && grandCtx.existingGrand?.type === 'park' && !step.parkBonusClaimed) {
-        const bonus = this.game.claimParkFestivalBonus(grandCtx.existingGrand.id, actorIdx);
-        if (bonus > 0) {
-          step.parkBonusClaimed = true;
-          this.game.updateCurrentPendingStep({ parkBonusClaimed: true });
-          audioFx.playCash();
-          this.renderer.spawnFloatingText(tile.hx, tile.hy, `慶典 +$${bonus}`, '#FFD43B');
-          this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 16);
-          this.showToast(`自家夢幻遊樂園慶典！領取獎金 +$${bonus.toLocaleString()} 與 +45 XP`);
+        if (this.isOnline()) {
+          const bOut = await this.online.dispatchAction('ownLandAction', { action: 'parkBonus' });
+          if (bOut.ok && bOut.parkBonus > 0) {
+            audioFx.playCash();
+            this.renderer.spawnFloatingText(tile.hx, tile.hy, `慶典 +$${bOut.parkBonus}`, '#FFD43B');
+            this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 16);
+            this.showToast(`自家夢幻遊樂園慶典！領取獎金 +$${bOut.parkBonus.toLocaleString()} 與 +45 XP`);
+          }
+        } else {
+          const bonus = this.game.claimParkFestivalBonus(grandCtx.existingGrand.id, actorIdx);
+          if (bonus > 0) {
+            step.parkBonusClaimed = true;
+            this.game.updateCurrentPendingStep({ parkBonusClaimed: true });
+            audioFx.playCash();
+            this.renderer.spawnFloatingText(tile.hx, tile.hy, `慶典 +$${bonus}`, '#FFD43B');
+            this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 16);
+            this.showToast(`自家夢幻遊樂園慶典！領取獎金 +$${bonus.toLocaleString()} 與 +45 XP`);
+          }
         }
       }
 
       const action = await this.showBuildUpgradeDialog(tile, actor, step.justBought);
-      if (action === 'upgrade') {
-        if (this.game.upgradeLand(tile.id, actorIdx)) {
-          audioFx.playBuild();
-          this.renderer.triggerBuildPop(tile.id);
-          this.renderer.spawnFloatingText(tile.hx, tile.hy, `Lv${tile.level}!`, '#FFD43B');
-          this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 16);
-          this.showToast(`「${tile.name}」已升級為 Lv${tile.level} ${BUILDING_STAGES[tile.level].name}！`);
-        }
-      } else if (action === 'factory') {
-        // P0 #1 保留既有 factory 分支與數值，概念解耦為不佔地「觀光入股（每日股利）」
-        if (this.game.buildFactory(tile.id, actorIdx)) {
-          audioFx.playBuild();
-          this.renderer.triggerBuildPop(tile.id);
-          this.renderer.spawnFloatingText(tile.x, tile.y, '觀光入股！', '#FFD43B');
-          this.renderer.spawnSparkles(tile.x, tile.y, '#FFD43B', 14);
-          this.showToast(`「${tile.name}」觀光入股完成！每日結算固定發股利。`);
-        } else {
-          this.showToast('現金不足或已完成觀光入股！');
-        }
-      } else if (action === 'grand') {
+      if (action === 'quiz') {
+        const qRes = await this.runTileQuizFlow(tile, actorIdx, false);
+        if (qRes?.abort) return { abort: true };
+        if (this.isOnline()) return qRes || null;
+        this.game.shiftPendingStep();
+        return null;
+      }
+
+      if (action === 'grand') {
         const picked = await this.showGrandBuildPickerDialog(tile, actor, grandCtx);
-        if (picked === 'back') return; // 返回自家地產選單不結束回合
+        if (picked === 'back') return null; // 返回自家地產選單不結束回合
+        if (this.isOnline()) {
+          const out = await this.online.dispatchAction('ownLandAction', { action: 'grand', grandType: picked });
+          if (!out.ok) {
+            this.showToast(out.error || '條件或現金不足，無法興建大型建築！');
+            return null;
+          }
+          const g = out.grandBuilt;
+          const gbObj = g ? this.game.state.grandBuildings[g.id] : null;
+          if (gbObj) {
+            const cfg = GRAND_BUILDINGS_CONFIG[gbObj.type];
+            const cx = gbObj.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gbObj.tileIds.length;
+            const cy = gbObj.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gbObj.tileIds.length;
+            audioFx.playDate();
+            audioFx.playBuild();
+            this.renderer.triggerBuildPop(gbObj.id);
+            this.renderer.spawnFloatingText(cx, cy, `${cfg.shortName}落成！`, '#FFD43B');
+            this.renderer.spawnSparkles(cx, cy, '#FFD43B', 22);
+            this.showToast(`整合連續地段完成！【${cfg.name}】盛大開幕！`);
+          }
+          return out;
+        }
         let gb = null;
         if (picked === 'mall' && grandCtx.pairTileIds) {
           gb = this.game.buildGrandBuilding('mall', grandCtx.pairTileIds, actorIdx);
@@ -661,7 +874,69 @@ export class UIController {
           this.showToast(`整合連續地段完成！【${cfg.name}】盛大開幕！`);
         } else {
           this.showToast('條件或現金不足，無法興建大型建築！');
-          return;
+          return null;
+        }
+        this.game.shiftPendingStep();
+        return null;
+      }
+
+      if (this.isOnline()) {
+        const out = await this.online.dispatchAction('ownLandAction', { action });
+        if (!out.ok) {
+          this.showToast(out.error || '操作失敗，請重試！');
+          return action === 'skip' ? { abort: true } : null;
+        }
+        const updatedTile = this.game.state.tiles[tile.id];
+        if (action === 'upgrade') {
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(tile.id);
+          this.renderer.spawnFloatingText(tile.hx, tile.hy, `Lv${updatedTile.level}!`, '#FFD43B');
+          this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 16);
+          this.showToast(`「${tile.name}」已升級為 Lv${updatedTile.level} ${BUILDING_STAGES[updatedTile.level].name}！`);
+        } else if (action === 'factory') {
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(tile.id);
+          this.renderer.spawnFloatingText(tile.x, tile.y, '觀光入股！', '#FFD43B');
+          this.renderer.spawnSparkles(tile.x, tile.y, '#FFD43B', 14);
+          this.showToast(`「${tile.name}」觀光入股完成！每日結算固定發股利。`);
+        } else if (action === 'upgradeGrand' && grandCtx.existingGrand) {
+          const gbNow = this.game.state.grandBuildings[grandCtx.existingGrand.id];
+          if (gbNow) {
+            const cfg = GRAND_BUILDINGS_CONFIG[gbNow.type];
+            const cx = gbNow.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gbNow.tileIds.length;
+            const cy = gbNow.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gbNow.tileIds.length;
+            audioFx.playBuild();
+            this.renderer.triggerBuildPop(gbNow.id);
+            this.renderer.spawnFloatingText(cx, cy, `Lv${gbNow.level}!`, '#FFD43B');
+            this.renderer.spawnSparkles(cx, cy, '#FFD43B', 18);
+            this.showToast(`【${cfg.name}】已升級為 Lv${gbNow.level}！`);
+          }
+        } else if (action === 'expandPark') {
+          audioFx.playDate();
+          audioFx.playBuild();
+          this.showToast('已擴建為 3 連地段終極地標【夢幻遊樂園】！');
+        }
+        return out;
+      }
+
+      if (action === 'upgrade') {
+        if (this.game.upgradeLand(tile.id, actorIdx)) {
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(tile.id);
+          this.renderer.spawnFloatingText(tile.hx, tile.hy, `Lv${tile.level}!`, '#FFD43B');
+          this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 16);
+          this.showToast(`「${tile.name}」已升級為 Lv${tile.level} ${BUILDING_STAGES[tile.level].name}！`);
+        }
+      } else if (action === 'factory') {
+        // P0 #1 保留既有 factory 分支與數值，概念解耦為不佔地「觀光入股（每日股利）」
+        if (this.game.buildFactory(tile.id, actorIdx)) {
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(tile.id);
+          this.renderer.spawnFloatingText(tile.x, tile.y, '觀光入股！', '#FFD43B');
+          this.renderer.spawnSparkles(tile.x, tile.y, '#FFD43B', 14);
+          this.showToast(`「${tile.name}」觀光入股完成！每日結算固定發股利。`);
+        } else {
+          this.showToast('現金不足或已完成觀光入股！');
         }
       } else if (action === 'upgradeGrand' && grandCtx.existingGrand) {
         const gb = this.game.upgradeGrandBuilding(grandCtx.existingGrand.id, actorIdx);
@@ -691,19 +966,19 @@ export class UIController {
         } else {
           this.showToast('現金不足，無法擴建夢幻遊樂園！');
         }
-      } else if (action === 'quiz') {
-        await this.runTileQuizFlow(tile, actorIdx, false);
       }
       this.game.shiftPendingStep();
-      return;
+      return null;
     }
 
     if (step.kind === 'tollPaid') {
       const tile = this.game.state.tiles[step.tileId];
       if (this.game.state.pendingTurn?.quizState) {
-        await this.runTileQuizFlow(tile, actorIdx, false);
+        const qRes = await this.runTileQuizFlow(tile, actorIdx, false);
+        if (qRes?.abort) return { abort: true };
+        if (this.isOnline()) return qRes || null;
         this.game.shiftPendingStep();
-        return;
+        return null;
       }
       if (step.pay.usedPass) {
         audioFx.playCash();
@@ -713,15 +988,15 @@ export class UIController {
           sprite: this.assetSrcs.characters.tudigong,
           badge: '道具發動',
           badgeClass: 'badge-green',
-          body: `這裡是 <strong>${step.ownerName}</strong> 的地產，自動使用「免過路費卡」省下 <strong>$${step.pay.originalToll.toLocaleString()}</strong>！`,
+          body: `這裡是 <strong>${escapeHtml(step.ownerName)}</strong> 的地產，自動使用「免過路費卡」省下 <strong>$${step.pay.originalToll.toLocaleString()}</strong>！`,
           yesText: '繼續玩'
         });
       } else {
         audioFx.playQuarrel();
         this.renderer.spawnFloatingText(tile.x, tile.y, `-$${step.pay.paid}`, '#FF6B6B');
-        const venue = step.grandName ? `大型地標「${step.grandName}」` : `「${step.stageName}${step.hasFactory ? ' + 觀光入股' : ''}」`;
+        const venue = step.grandName ? `大型地標「${escapeHtml(step.grandName)}」` : `「${escapeHtml(step.stageName)}${step.hasFactory ? ' + 觀光入股' : ''}」`;
         const dateDiscHtml = step.pay?.dateDiscount
-          ? `<div class="date-discount-pill">同格約會情侶優惠：${step.ownerName} 也在現場陪逛，過路費直接 5 折（省下 $${(step.pay.savedByDate || 0).toLocaleString()}）！</div>`
+          ? `<div class="date-discount-pill">同格約會情侶優惠：${escapeHtml(step.ownerName)} 也在現場陪逛，過路費直接 5 折（省下 $${(step.pay.savedByDate || 0).toLocaleString()}）！</div>`
           : '';
         const goQuiz = await this.showConfirmDialog({
           title: `過路費・${tile.name}`,
@@ -729,7 +1004,7 @@ export class UIController {
           badge: `${step.ownerName}的地`,
           badgeClass: 'badge-red',
           body: `
-            <p>停在 <strong>${step.ownerName}</strong> 的${venue}，已支付過路費 <strong>$${step.pay.paid.toLocaleString()}</strong>（物價 ×${this.game.priceIndex.toFixed(1)}）。</p>
+            <p>停在 <strong>${escapeHtml(step.ownerName)}</strong> 的${venue}，已支付過路費 <strong>$${step.pay.paid.toLocaleString()}</strong>（物價 ×${this.game.priceIndex.toFixed(1)}）。</p>
             ${dateDiscHtml}
             <p class="sub-hint">要不要順便挑戰景點問答賺回旅費？</p>
           `,
@@ -737,34 +1012,47 @@ export class UIController {
           noText: '認賠離開'
         });
         if (goQuiz) {
-          await this.runTileQuizFlow(tile, actorIdx, false);
+          const qRes = await this.runTileQuizFlow(tile, actorIdx, false);
+          if (qRes?.abort) return { abort: true };
+          if (this.isOnline()) return qRes || null;
         }
       }
+      if (this.isOnline()) return this._ackOnlineStep();
       this.game.shiftPendingStep();
+      return null;
     }
+    return null;
   }
 
   /**
-   * 景點 1-3 題答題流程（支援重載續答，並於 `returnToBuy` 時明確告知返回購地）
+   * 景點 1-3 題答題流程（支援重載續答；線上模式由伺服器判分，前端絕不接觸正解）
    */
   async runTileQuizFlow(tile, playerIdx, returnToBuy = false) {
     let qs = this.game.state.pendingTurn?.quizState || null;
+    const isOnline = this.isOnline();
+
     if (!qs) {
-      const allQ = this.game.getTileQuizzes(tile.id);
-      if (allQ.length === 0) return;
+      const demoCount = isOnline
+        ? (typeof tile.demoQuizCount === 'number' ? tile.demoQuizCount : 0)
+        : (tile.quizzes?.length || 0);
+      const customCount = this.game.isGuestView()
+        ? 0
+        : (this.game.state.customQuizzes[tile.id] || []).length;
+      const availableTotal = demoCount + customCount;
+      if (availableTotal === 0) return null;
 
       const countPick = await this.showModal({
         dismissable: false,
         html: `
           <div class="wood-header">
             <span class="modal-badge badge-gold">景點問答</span>
-            <h3>${tile.name}・答題賺旅費</h3>
+            <h3>${escapeHtml(tile.name)}・答題賺旅費</h3>
           </div>
           <div class="wood-body">
-            <p>目前題庫共有 <strong>${allQ.length} 題</strong>${this.game.isGuestView() ? '' : '（自訂題會優先出現，未來串接 Google 相簿照片題）'}，想挑戰幾題？</p>
+            <p>目前題庫共有 <strong>${availableTotal} 題</strong>${this.game.isGuestView() ? '' : '（自訂回憶題會優先出現）'}，想挑戰幾題？</p>
             <div class="quiz-count-row">
               ${[1, 2, 3]
-                .filter((n) => n <= Math.max(1, allQ.length))
+                .filter((n) => n <= Math.max(1, availableTotal))
                 .map((n) => `<button class="btn-wood-opt" data-val="${n}">${n} 題</button>`)
                 .join('')}
             </div>
@@ -776,48 +1064,85 @@ export class UIController {
         `
       });
       const total = Number(countPick);
-      if (!total) return;
-      qs = {
-        tileId: tile.id,
-        questions: allQ.slice(0, total),
-        index: 0,
-        earnedTotal: 0,
-        correctCount: 0,
-        returnToBuy
-      };
-      this.game.setPendingQuizState(qs);
+      if (!total) return null;
+
+      if (isOnline) {
+        const startOut = await this.online.dispatchAction('quizStart', { count: total });
+        if (!startOut.ok) {
+          this.showToast(startOut.error || '無法開始問答');
+          return { abort: true };
+        }
+        qs = this.game.state.pendingTurn?.quizState;
+        if (!qs) return null;
+      } else {
+        const allQ = this.game.getTileQuizzes(tile.id);
+        qs = {
+          tileId: tile.id,
+          questions: allQ.slice(0, total),
+          index: 0,
+          earnedTotal: 0,
+          correctCount: 0,
+          returnToBuy
+        };
+        this.game.setPendingQuizState(qs);
+      }
     }
 
     while (qs.index < qs.questions.length) {
       const item = qs.questions[qs.index];
+      const safePhoto = typeof item.photoUrl === 'string' && /^https:\/\/.+/i.test(item.photoUrl)
+        ? escapeHtml(item.photoUrl)
+        : '';
       const chosen = await this.showModal({
         dismissable: false,
         html: `
           <div class="wood-header">
             <span class="modal-badge badge-gold">第 ${qs.index + 1}/${qs.questions.length} 題</span>
-            <h3>${tile.name}${item.isCustom ? '（回憶自訂）' : ''}</h3>
+            <h3>${escapeHtml(tile.name)}${item.isCustom ? '（回憶自訂）' : ''}</h3>
           </div>
           <div class="wood-body">
-            <p class="quiz-q">${item.q}</p>
+            ${safePhoto ? `<img class="quiz-photo" src="${safePhoto}" alt="景點回憶照片" referrerpolicy="no-referrer" />` : ''}
+            <p class="quiz-q">${escapeHtml(item.q)}</p>
             <div class="quiz-options">
               ${item.options
-                .map((opt, idx) => `<button class="btn-quiz-opt" data-val="${idx}">${['A', 'B', 'C'][idx]}. ${opt}</button>`)
+                .map((opt, idx) => `<button class="btn-quiz-opt" data-val="${idx}">${['A', 'B', 'C', 'D'][idx] || idx + 1}. ${escapeHtml(opt)}</button>`)
                 .join('')}
             </div>
           </div>
         `
       });
-      const ok = Number(chosen) === item.answer;
-      const reward = this.game.recordQuizReward(playerIdx, tile.id, item.reward || 450, ok);
-      if (ok) {
-        qs.correctCount += 1;
-        qs.earnedTotal += reward;
-        audioFx.playQuizCorrect();
+
+      let ok = false;
+      let reward = 0;
+      let fact = '';
+      let correctOption = '';
+      if (isOnline) {
+        const ansOut = await this.online.dispatchAction('quizAnswer', { choiceIdx: Number(chosen) });
+        if (!ansOut.ok) {
+          this.showToast(ansOut.error || '答案提交失敗');
+          return { abort: true };
+        }
+        const fb = ansOut.quizFeedback || this.game.state.pendingTurn?.quizState?.lastFeedback || {};
+        ok = Boolean(fb.ok);
+        reward = Number(fb.reward || 0);
+        fact = fb.fact || '';
+        correctOption = fb.correctOption || '';
+        qs = this.game.state.pendingTurn?.quizState || qs;
       } else {
-        audioFx.playQuizWrong();
+        ok = Number(chosen) === item.answer;
+        reward = this.game.recordQuizReward(playerIdx, tile.id, item.reward || 450, ok);
+        fact = item.fact || '';
+        correctOption = item.options[item.answer];
+        if (ok) {
+          qs.correctCount += 1;
+          qs.earnedTotal += reward;
+        }
+        qs.index += 1;
+        this.game.setPendingQuizState(qs);
       }
-      qs.index += 1;
-      this.game.setPendingQuizState(qs);
+
+      if (ok) audioFx.playQuizCorrect();
+      else audioFx.playQuizWrong();
 
       const isLast = qs.index >= qs.questions.length;
       await this.showInfoDialog({
@@ -825,7 +1150,7 @@ export class UIController {
         sprite: ok ? this.assetSrcs.characters.caishen : this.assetSrcs.characters.qiongshen,
         badge: ok ? `+$${reward}` : '小知識',
         badgeClass: ok ? 'badge-gold' : 'badge-blue',
-        body: `<p>${item.fact}</p>${ok ? `<div class="effect-pill">獎金 +$${reward.toLocaleString()}・已蓋印章！</div>` : `<div class="effect-pill">正解：${item.options[item.answer]}</div>`}`,
+        body: `<p>${escapeHtml(fact)}</p>${ok ? `<div class="effect-pill">獎金 +$${reward.toLocaleString()}・已蓋印章！</div>` : `<div class="effect-pill">正解：${escapeHtml(correctOption)}</div>`}`,
         yesText: isLast ? '看總結' : '下一題'
       });
     }
@@ -843,7 +1168,17 @@ export class UIController {
       yesText: qs.returnToBuy ? '返回購地決定' : '完成'
     });
 
+    if (isOnline) {
+      const finOut = await this.online.dispatchAction('quizFinish');
+      if (!finOut.ok) {
+        this.showToast(finOut.error || '結束問答失敗');
+        return { abort: true };
+      }
+      return finOut;
+    }
+
     this.game.setPendingQuizState(null);
+    return null;
   }
 
   // ── 專用彈窗 ──
@@ -1162,10 +1497,10 @@ export class UIController {
               <div class="meta-line">過路費：$${this.game.getTollAmount(tile).toLocaleString()}（${gbCfg ? '大型地標加乘' : region.bonusText}）</div>
               ${tile.isFactory ? `<div class="meta-line">觀光入股：每日股利 +$${FACTORY_CONFIG.dailyDividendBase} × 物價，過路費 +25%</div>` : ''}
             ` : ''}
-            ${tile.photoQuizSlot && !isGuest ? `
+            ${(tile.photoQuizSlot || this.isOnline()) && tile.type === 'land' && !isGuest ? `
               <div class="private-slot">
-                <strong>私人旅遊照片題位：</strong>${tile.photoQuizSlot.note}
-                <div class="sub-hint">自訂回憶題數：${(this.game.state.customQuizzes[tile.id] || []).length} 題</div>
+                <strong>私人旅遊照片題位：</strong>${escapeHtml(tile.photoQuizSlot?.note || '支援新增雙人專屬照片回憶題（https:// 圖片連結）')}
+                <div class="sub-hint">示範題：${typeof tile.demoQuizCount === 'number' ? tile.demoQuizCount : (tile.quizzes?.length || 0)} 題 · 自訂回憶題：${(this.game.state.customQuizzes[tile.id] || []).length} 題</div>
               </div>
             ` : ''}
           </div>
@@ -1286,24 +1621,25 @@ export class UIController {
         ${isGuest
           ? `<div class="private-slot">訪客模式已隱藏私人旅遊照片題與自訂題庫，僅認領後的雙人玩家可見。</div>`
           : `
-            <p>已預留 <strong>${lands.length} 個景點</strong> 的 Google 相簿唯讀照片題槽位，目前共有 <strong>${totalCustom} 題</strong> 雙人自訂回憶題。</p>
+            <p>已預留 <strong>${lands.length} 個景點</strong> 的旅遊照片題位，目前共有 <strong>${totalCustom} 題</strong> 雙人自訂回憶題。</p>
             <div class="attr-list">
-              ${lands.slice(0, 12).map((t) => {
+              ${lands.map((t) => {
                 const cCount = (this.game.state.customQuizzes[t.id] || []).length;
+                const dCount = typeof t.demoQuizCount === 'number' ? t.demoQuizCount : (t.quizzes?.length || 0);
                 return `
                   <button class="attr-row" data-mem-tid="${t.id}" type="button">
                     <div class="attr-left">
                       <span class="attr-num">${t.id}</span>
                       <div>
-                        <div class="attr-name">${t.name}</div>
-                        <div class="attr-meta">示範題 ${t.quizzes?.length || 0} 題 · 自訂回憶 ${cCount} 題</div>
+                        <div class="attr-name">${escapeHtml(t.name)}</div>
+                        <div class="attr-meta">示範題 ${dCount} 題 · 自訂回憶 ${cCount} 題</div>
                       </div>
                     </div>
                     <span class="attr-tag p0">新增題</span>
                   </button>`;
               }).join('')}
             </div>
-            <p class="sub-hint">完整 Google 相簿照片題匯入將在階段三串接。</p>
+            <p class="sub-hint">線上模式支援填入 https:// 照片網址，且正解僅保存於後端不洩漏給訪客。</p>
           `}
       </div>
       <div class="wood-actions">
@@ -1329,14 +1665,15 @@ export class UIController {
     this.el.modalBox.innerHTML = `
       <div class="wood-header">
         <span class="modal-badge badge-gold">雙人專屬</span>
-        <h3>新增「${tile.name}」回憶題</h3>
+        <h3>新增「${escapeHtml(tile.name)}」回憶題</h3>
       </div>
       <div class="wood-body">
         <label class="form-lbl">題目內容<input id="cq-q" class="form-inp" placeholder="例如：我們那天在這裡點了什麼？" /></label>
         <label class="form-lbl">選項 A（正解）<input id="cq-a" class="form-inp" placeholder="正解選項" /></label>
         <label class="form-lbl">選項 B<input id="cq-b" class="form-inp" placeholder="干擾選項 1" /></label>
         <label class="form-lbl">選項 C<input id="cq-c" class="form-inp" placeholder="干擾選項 2" /></label>
-        <p class="sub-hint">訪客模式無法查看或編輯自訂題與私人照片。</p>
+        <label class="form-lbl">照片連結（選填，僅限 https://）<input id="cq-photo" class="form-inp" type="url" placeholder="https://..." /></label>
+        <p class="sub-hint">訪客模式無法查看或編輯自訂題與私人照片；線上模式正解僅於後端比對。</p>
       </div>
       <div class="wood-actions">
         <button id="cq-save" class="btn-yes">儲存題目</button>
@@ -1344,13 +1681,34 @@ export class UIController {
       </div>
     `;
     document.getElementById('cq-cancel').onclick = () => this.closeModal();
-    document.getElementById('cq-save').onclick = () => {
+    document.getElementById('cq-save').onclick = async () => {
       const q = document.getElementById('cq-q').value.trim();
       const a = document.getElementById('cq-a').value.trim();
       const b = document.getElementById('cq-b').value.trim();
       const c = document.getElementById('cq-c').value.trim();
+      const photoUrl = document.getElementById('cq-photo').value.trim();
       if (!q || !a || !b) {
         this.showToast('請至少填寫題目與選項 A/B');
+        return;
+      }
+      if (photoUrl && !/^https:\/\/.+/i.test(photoUrl)) {
+        this.showToast('照片連結僅支援 https:// 網址');
+        return;
+      }
+      if (this.isOnline()) {
+        const res = await this.online.dispatchAction('addCustomQuiz', {
+          tileId: tile.id,
+          q,
+          options: [a, b, c || '以上皆非'],
+          answer: 0,
+          photoUrl
+        });
+        if (!res.ok) {
+          this.showToast(res.error || '新增回憶題失敗');
+          return;
+        }
+        this.closeModal();
+        this.showToast(`已新增「${tile.name}」線上專屬回憶題！`);
         return;
       }
       if (this.game.addCustomQuiz(tile.id, { q, options: [a, b, c || '以上皆非'], answer: 0 })) {
@@ -1369,15 +1727,15 @@ export class UIController {
     this.el.modalBox.innerHTML = `
       <div class="wood-header">
         <span class="modal-badge badge-gold">功能選單</span>
-        <h3>台灣地圖大富翁</h3>
+        <h3>台灣地圖大富翁（${this.isOnline() ? '線上正式局' : '本機試玩'}）</h3>
       </div>
       <div class="wood-body">
         <div class="menu-grid">
           <button class="btn-wood-opt" id="mm-col">收集冊／圖鑑</button>
           <button class="btn-wood-opt" id="mm-mem">旅行回憶題</button>
-          <button class="btn-wood-opt" id="mm-acc">帳號與身分</button>
+          <button class="btn-wood-opt" id="mm-acc">帳號與連線</button>
           <button class="btn-wood-opt" id="mm-log">冒險紀錄</button>
-          <button class="btn-wood-opt" id="mm-sea">賽季與試玩</button>
+          <button class="btn-wood-opt" id="mm-sea">賽季與換日</button>
           <button class="btn-wood-opt" id="mm-motion">${rm ? '動畫：已減量' : '動畫：標準'}</button>
           <button class="btn-wood-opt" id="mm-bgm">${bgmOn ? '音樂：開啟' : '音樂：關閉'}</button>
           <button class="btn-wood-opt" id="mm-mute">${muted ? '音效：靜音中' : '音效：開啟'}</button>
@@ -1395,7 +1753,8 @@ export class UIController {
     document.getElementById('mm-sea').onclick = () => this.openSeasonModal();
     document.getElementById('mm-attr').onclick = () => this.openAttractionsModal();
     document.getElementById('mm-motion').onclick = () => {
-      this.game.setReducedMotion(!rm);
+      if (this.isOnline()) this.online.setLocalReducedMotion(!rm);
+      else this.game.setReducedMotion(!rm);
       this.openMobileMenuModal();
     };
     document.getElementById('mm-bgm').onclick = () => {
@@ -1558,11 +1917,11 @@ export class UIController {
               ${dateMemories.map((m) => `
                 <div class="date-memory-card">
                   <div class="date-memory-meta">
-                    <span>${m.dateString} · ${m.tileName}</span>
-                    <span>${m.optionTag}</span>
+                    <span>${escapeHtml(m.dateString)} · ${escapeHtml(m.tileName)}</span>
+                    <span>${escapeHtml(m.optionTag)}</span>
                   </div>
-                  <strong>${m.outcomeTitle}</strong>
-                  <p>${m.desc}</p>
+                  <strong>${escapeHtml(m.outcomeTitle)}</strong>
+                  <p>${escapeHtml(m.desc)}</p>
                 </div>`).join('')}
             </div>
           `;
@@ -1587,22 +1946,156 @@ export class UIController {
   }
 
   openAccountModal() {
+    const hasOnline = Boolean(this.online && this.online.backendAvailable);
+    const isOnline = this.isOnline();
     const acc = this.game.state.account;
     const isGuest = this.game.isGuestView();
+    const modeSwitchHtml = hasOnline
+      ? `
+        <div class="mode-switch-row">
+          <button class="btn-wood-opt ${isOnline ? 'selected' : ''}" id="mode-online" type="button">線上正式局</button>
+          <button class="btn-wood-opt ${!isOnline ? 'selected' : ''}" id="mode-local" type="button">本機試玩</button>
+        </div>`
+      : '';
+
+    this.el.modalBackdrop.classList.add('open');
+    this.el.modalBackdrop.dataset.dismissable = 'true';
+
+    if (isOnline) {
+      const user = this.online.getUserSummary();
+      const role = this.online.viewerRole;
+      const roleText = role === 'liao' ? '廖老師（主帳號）' : role === 'bingbing' ? '冰冰（已核准）' : '訪客（唯讀觀戰）';
+      const syncLabel = this.online.syncStatus === 'live' ? '即時連線' : this.online.syncStatus === 'polling' ? '觀戰輪詢' : '同步中';
+      const bbStatusLabel = {
+        unclaimed: '尚未認領',
+        pending: this.online.pendingApplicant
+          ? '你已送出申請，等待廖老師核准一次'
+          : role === 'liao'
+            ? `申請中（${escapeHtml(this.online.pendingClaimName || acc.bingbingPendingDisplayName || '冰冰申請者')}${this.online.pendingClaimEmail ? `｜${escapeHtml(this.online.pendingClaimEmail)}` : ''}）`
+            : '有申請等待核准中',
+        approved: `已核准認領（${escapeHtml(acc.bingbingDisplayName || '冰冰')}）`
+      }[acc.bingbingStatus] || '尚未認領';
+      const authHint = this.online.lastAuthHint;
+      const showExtLink = this.online.isEmbedded() || Boolean(authHint?.needsExternalBrowser);
+      const extUrl = escapeHtml(this.online.getStandaloneSignInUrl());
+
+      this.el.modalBox.innerHTML = `
+        <div class="wood-header">
+          <span class="modal-badge badge-green">線上正式局</span>
+          <h3>雙手機連線與帳號認領</h3>
+        </div>
+        <div class="wood-body">
+          ${modeSwitchHtml}
+          <div class="auth-panel">
+            <div class="auth-user-row">
+              <span class="auth-user-name">${user ? `已登入：${escapeHtml(user.displayName)}` : '尚未登入 Google 帳號'}</span>
+              <span class="sync-pill ${this.online.syncStatus === 'live' ? 'is-live' : ''}">${syncLabel}</span>
+            </div>
+            <div class="meta-line" style="margin-bottom:0">目前角色：<strong>${roleText}</strong></div>
+            <div class="inline-btns">
+              ${user
+                ? `<button class="btn-wood-opt" id="acc-signout" type="button">登出帳號</button>`
+                : `<button class="google-signin-btn" id="acc-signin" type="button">使用 Google 帳號登入</button>`}
+            </div>
+            ${authHint && !authHint.ok ? `<div class="sub-hint" style="color:#b3385b">登入視窗未完成（${escapeHtml(authHint.code || 'blocked')}），若在內嵌視窗請點下方在新分頁開啟。</div>` : ''}
+            ${showExtLink && !user ? `<a class="ext-signin-link" href="${extUrl}" target="_blank" rel="noopener noreferrer">在新分頁開啟以登入 Google</a>` : ''}
+          </div>
+
+          <div class="private-slot">
+            <div><strong>廖老師主帳號：</strong>${acc.liaoClaimed ? `已認領 ✅（${escapeHtml(acc.liaoDisplayName || '廖老師')}）` : '尚未認領'}</div>
+            <div><strong>冰冰角色：</strong>${bbStatusLabel}</div>
+            <div class="inline-btns">
+              ${user && !acc.liaoClaimed
+                ? `<button class="btn-yes" id="acc-claim-liao" type="button">認領廖老師主帳號</button>`
+                : ''}
+              ${user && acc.liaoClaimed && role !== 'liao' && acc.bingbingStatus === 'unclaimed'
+                ? `<button class="btn-sub" id="acc-req-bb" type="button">申請認領冰冰角色</button>`
+                : ''}
+              ${user && role === 'liao' && acc.bingbingStatus === 'pending'
+                ? `<button class="btn-yes" id="acc-approve-bb" type="button">核准冰冰認領（一次）</button>
+                   <button class="btn-no" id="acc-reject-bb" type="button">退回申請</button>`
+                : ''}
+              ${user && role === 'liao' && acc.bingbingStatus === 'approved'
+                ? `<button class="btn-no" id="acc-revoke-bb" type="button">解除冰冰綁定</button>`
+                : ''}
+            </div>
+          </div>
+
+          <p class="sub-hint">線上正式局與本機試玩完全隔離；訪客僅可觀看棋盤公開進度，無法擲骰、重置或查看私人約會明信片與自訂回憶題。</p>
+        </div>
+        <div class="wood-actions">
+          <button class="btn-yes" id="acc-close" type="button">完成</button>
+        </div>
+      `;
+
+      document.getElementById('mode-online')?.addEventListener('click', () => { this.online.switchMode('online'); this.openAccountModal(); });
+      document.getElementById('mode-local')?.addEventListener('click', () => { this.online.switchMode('local'); this.openAccountModal(); });
+      document.getElementById('acc-signin')?.addEventListener('click', async () => {
+        const res = await this.online.signIn();
+        if (res.redirected) return;
+        if (!res.ok) this.showToast('請改用新分頁開啟以完成 Google 登入');
+        else this.showToast('Google 登入成功！');
+        this.openAccountModal();
+      });
+      document.getElementById('acc-signout')?.addEventListener('click', async () => {
+        await this.online.signOut();
+        this.showToast('已登出帳號，切換為訪客觀戰');
+        this.openAccountModal();
+      });
+      document.getElementById('acc-claim-liao')?.addEventListener('click', async () => {
+        const res = await this.online.dispatchAction('claimLiao');
+        this.showToast(res.ok ? '已認領「廖老師」主帳號！' : (res.error || '認領失敗'));
+        this.openAccountModal();
+      });
+      document.getElementById('acc-req-bb')?.addEventListener('click', async () => {
+        const res = await this.online.dispatchAction('requestBingbing');
+        this.showToast(res.ok ? '已送出「冰冰」認領申請，等待廖老師核准' : (res.error || '申請失敗'));
+        this.openAccountModal();
+      });
+      document.getElementById('acc-approve-bb')?.addEventListener('click', async () => {
+        const res = await this.online.dispatchAction('approveBingbing');
+        this.showToast(res.ok ? '已核准冰冰認領，正式開啟雙手機對局！' : (res.error || '核准失敗'));
+        this.openAccountModal();
+      });
+      document.getElementById('acc-reject-bb')?.addEventListener('click', async () => {
+        const res = await this.online.dispatchAction('rejectBingbing');
+        this.showToast(res.ok ? '已退回申請' : (res.error || '操作失敗'));
+        this.openAccountModal();
+      });
+      document.getElementById('acc-revoke-bb')?.addEventListener('click', async () => {
+        const ok = await this.showConfirmDialog({
+          title: '解除冰冰角色綁定',
+          badge: '權限管理',
+          badgeClass: 'badge-red',
+          body: '<p>確定要解除目前綁定的冰冰 Google 帳號嗎？解除後該帳號將立即失去私人回憶與操作權限，並可重新核准新帳號。</p>',
+          yesText: '確認解除',
+          noText: '取消'
+        });
+        if (!ok) {
+          this.openAccountModal();
+          return;
+        }
+        const res = await this.online.dispatchAction('revokeBingbing');
+        this.showToast(res.ok ? '已解除冰冰角色綁定' : (res.error || '操作失敗'));
+        this.openAccountModal();
+      });
+      document.getElementById('acc-close').onclick = () => this.closeModal();
+      return;
+    }
+
     const statusLabel = {
       unclaimed: '尚未認領',
       pending: '申請中（待廖老師核准一次）',
       approved: '已核准認領'
     }[acc.bingbingStatus];
 
-    this.el.modalBackdrop.classList.add('open');
-    this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
       <div class="wood-header">
-        <span class="modal-badge badge-blue">帳號原型</span>
+        <span class="modal-badge badge-blue">本機試玩</span>
         <h3>角色認領與訪客權限</h3>
       </div>
       <div class="wood-body">
+        ${modeSwitchHtml}
         <p>目前檢視身份：<strong>${acc.activeRole === 'liao' ? '廖老師（已認領）' : acc.activeRole === 'bingbing' ? '冰冰' : '訪客（唯讀觀戰）'}</strong></p>
         <div class="role-switch">
           <button class="btn-wood-opt ${acc.activeRole === 'liao' ? 'selected' : ''}" data-role="liao">廖老師</button>
@@ -1625,12 +2118,14 @@ export class UIController {
           <input type="checkbox" id="acc-hotseat" ${acc.localHotseat ? 'checked' : ''} ${isGuest ? 'disabled' : ''} />
           本機雙人試玩模式（允許同一裝置交替操作兩位玩家）
         </label>
-        <p class="sub-hint">訪客模式已嚴格封鎖擲骰、購買、觀光入股、賽季重置、全部重來、跳到明天，並隱藏私人照片與自訂題。正式雙手機雲端同步將於階段二串接。</p>
+        <p class="sub-hint">本機試玩進度只保存於此瀏覽器，與線上正式局完全隔離；訪客模式已嚴格封鎖所有修改權限。</p>
       </div>
       <div class="wood-actions">
         <button class="btn-yes" id="acc-close">完成</button>
       </div>
     `;
+    document.getElementById('mode-online')?.addEventListener('click', () => { this.online.switchMode('online'); this.openAccountModal(); });
+    document.getElementById('mode-local')?.addEventListener('click', () => { this.online.switchMode('local'); this.openAccountModal(); });
     this.el.modalBox.querySelectorAll('[data-role]').forEach((b) => {
       b.onclick = () => {
         this.game.setAccountRole(b.dataset.role);
@@ -1647,35 +2142,57 @@ export class UIController {
 
   openSeasonModal() {
     const isGuest = this.game.isGuestView();
+    const isOnline = this.isOnline();
+    const isLiaoOnline = isOnline && this.online.viewerRole === 'liao';
     const hasPending = Boolean(this.game.state.pendingTurn);
+    const pendingRolloverNote = isOnline && this.game.state.pendingDayRollover
+      ? `<div class="private-slot">台灣時間已跨日！將於當前回合待決事件完成後自動換日並發放股利。</div>`
+      : '';
+
     this.showModal({
       dismissable: true,
       html: `
         <div class="wood-header">
-          <span class="modal-badge badge-gold">${this.game.state.seasonName}</span>
-          <h3>賽季、換日與重置</h3>
+          <span class="modal-badge badge-gold">${escapeHtml(this.game.state.seasonName)}</span>
+          <h3>${isOnline ? '線上賽季與台灣時間換日' : '賽季、換日與重置'}</h3>
         </div>
         <div class="wood-body">
           <p>目前第 <strong>${this.game.state.day}</strong> 天（${this.game.currentDateString}），物價指數 <strong>×${this.game.priceIndex.toFixed(1)}</strong>。</p>
           <div class="effect-pill">
-            ${SEASON_CONFIG.localDayPolicy}<br/>
-            ${SEASON_CONFIG.onlineDayPolicy}
+            ${isOnline ? SEASON_CONFIG.onlineDayPolicy : `${SEASON_CONFIG.localDayPolicy}<br/>${SEASON_CONFIG.onlineDayPolicy}`}
           </div>
-          <p class="sub-hint">「每月賽季重置」會結算冠軍寫入名人堂，重置現金／地產／建築／道具，並<strong>永久保留人物等級、經驗、景點印章、角色圖鑑與自訂回憶題</strong>。</p>
-          ${isGuest ? `<div class="private-slot">訪客模式唯讀：已鎖定所有重置、跳到明天與資料修改操作。</div>` : ''}
+          ${pendingRolloverNote}
+          <p class="sub-hint">「每月賽季重置」會結算冠軍寫入名人堂，重置現金／地產／建築／道具，並<strong>永久保留人物等級、經驗、景點印章、角色圖鑑、約會默契與自訂回憶題</strong>。</p>
+          ${isGuest ? `<div class="private-slot">訪客模式唯讀：已鎖定所有重置、換日與資料修改操作。</div>` : ''}
+          ${isOnline && !isGuest && !isLiaoOnline ? `<div class="private-slot">線上正式局的賽季結算與重置僅限廖老師主帳號執行。</div>` : ''}
           ${hasPending ? `<div class="private-slot">尚有未結算事件，請先完成當前回合後再換日或重置。</div>` : ''}
         </div>
         <div class="wood-actions">
-          ${!isGuest ? `
-            <button class="btn-sub" data-val="nextday" ${hasPending ? 'disabled' : ''}>試玩：跳到明天</button>
-            <button class="btn-yes" data-val="season">每月賽季重置</button>
-            <button class="btn-no" data-val="full">全部重來</button>
-          ` : ''}
+          ${isOnline
+            ? (isLiaoOnline ? `<button class="btn-yes" data-val="season" ${hasPending ? 'disabled' : ''}>每月賽季重置</button>` : '')
+            : (!isGuest ? `
+                <button class="btn-sub" data-val="nextday" ${hasPending ? 'disabled' : ''}>試玩：跳到明天</button>
+                <button class="btn-yes" data-val="season">每月賽季重置</button>
+                <button class="btn-no" data-val="full">全部重來</button>
+              ` : '')}
           <button class="btn-wood-opt" data-val="close" style="flex:0 0 auto">關閉</button>
         </div>
       `
     }).then(async (val) => {
       if (isGuest) return;
+      if (isOnline) {
+        if (val === 'season' && isLiaoOnline) {
+          const out = await this.online.dispatchAction('seasonReset');
+          if (!out.ok) {
+            this.showToast(out.error || '賽季重置失敗');
+            return;
+          }
+          this.renderer.clearEffects();
+          this.renderer.syncPlayerVisualsImmediate();
+          if (out.seasonSummary) await this.showSeasonChampionModal(out.seasonSummary);
+        }
+        return;
+      }
       if (val === 'nextday') {
         const info = this.game.advanceToNextDay();
         if (info.blocked) {
@@ -1701,7 +2218,7 @@ export class UIController {
 
   openLogModal() {
     const items = this.game.state.logs
-      .map((l) => `<div class="log-item log-${l.type}"><span class="log-day">D${l.day}</span> ${l.text}</div>`)
+      .map((l) => `<div class="log-item log-${escapeHtml(l.type || 'info')}"><span class="log-day">D${l.day}</span> ${escapeHtml(l.text)}</div>`)
       .join('');
     this.showModal({
       dismissable: true,
@@ -1789,4 +2306,13 @@ export class UIController {
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

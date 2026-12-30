@@ -1,0 +1,1401 @@
+/**
+ * 台灣地圖大富翁 — P1 雙手機正式線上局權威後端（Node.js 22+ / Express 5 / Firebase Admin）
+ *
+ * 安全設計：
+ * - 以 Firebase Admin SDK 驗證 Google Sign-In ID Token（檢查 sign_in_provider === 'google.com'、
+ *   email_verified === true，GET /api/online/state 與 POST /api/online/action 皆啟用 checkRevoked: true）。
+ * - `claimLiao` 綁定環境變數 `LIAO_OWNER_EMAIL`（未設定時 fail-closed 拒絕認領）。
+ * - 廖老師可於核准畫面檢視驗證後申請信箱，並隨時以 `revokeBingbing` 解除綁定。
+ * - 統一掌控台灣時間 (UTC+8) 每日各 3 次骰次、伺服器隨機骰面、嚴格交替與每帳號獨立 actionId 冪等。
+ * - 嚴格隔離三份文件：
+ *   1. `onlineMatches/taiwan-main`：公開觀戰安全狀態（無 Email、無 Auth UID、無待審申請人資訊、
+ *      無私人照片、無約會明信片／對話、無自訂題內容與無題目正解或解析）。
+ *   2. `onlinePrivate/taiwan-main`：僅限廖老師與已核准冰冰讀取（約會明信片、不含正解的自訂題資訊、
+ *      進行中的 `activeQuizState` 與 `activeDateState`，以及給廖老師核准用的待審申請顯示名稱）。
+ *   3. `onlineSecrets/taiwan-main`：僅伺服器存取（自訂題與進行中問答正解、每 UID 冪等紀錄與帳號稽核資料）。
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { GameState } from './js/engine/gameState.js';
+import { INITIAL_BOARD_TILES } from './js/data/boardData.js';
+import { GRAND_BUILDINGS_CONFIG } from './js/data/playersConfig.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const MATCH_ID = 'taiwan-main';
+const COL_MATCHES = 'onlineMatches';
+const COL_PRIVATE = 'onlinePrivate';
+const COL_SECRETS = 'onlineSecrets';
+
+const GLOBAL_CUSTOM_QUIZ_LIMIT = 120;
+const TILE_CUSTOM_QUIZ_LIMIT = 20;
+const MAX_DOC_BYTES = 850000;
+const CLAIM_REJECT_COOLDOWN_MS = 10 * 60 * 1000;
+const ACTION_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const PER_UID_ACTION_RING = 40;
+
+const deepClone = (v) => JSON.parse(JSON.stringify(v));
+
+export function getTaipeiDateKey(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(date);
+}
+
+function getTaipeiYearMonthLabel(dateKey) {
+  const [y, m] = dateKey.split('-').map(Number);
+  return { seasonId: `${y}-${String(m).padStart(2, '0')}`, seasonName: `${y} 年 ${m} 月賽季` };
+}
+
+function sanitizeUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.length > 1024 || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+      return null;
+    }
+    const normalized = parsed.toString();
+    return normalized.length <= 1024 ? normalized : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function cleanText(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+}
+
+function sanitizeText(raw, maxLen) {
+  return cleanText(raw).slice(0, maxLen);
+}
+
+function isVerifiedGoogleToken(decoded) {
+  return Boolean(
+    decoded &&
+      decoded.uid &&
+      decoded.email_verified === true &&
+      decoded.firebase?.sign_in_provider === 'google.com'
+  );
+}
+
+function getViewerRole(uid, accountMeta) {
+  if (!uid) return 'guest';
+  if (accountMeta.liaoUid && uid === accountMeta.liaoUid) return 'liao';
+  if (accountMeta.bingbingStatus === 'approved' && accountMeta.bingbingUid && uid === accountMeta.bingbingUid) {
+    return 'bingbing';
+  }
+  return 'guest';
+}
+
+function createInitialAccountMeta() {
+  return {
+    liaoClaimed: false,
+    liaoUid: '',
+    liaoDisplayName: '',
+    liaoEmail: '',
+    bingbingStatus: 'unclaimed', // unclaimed | pending | approved
+    bingbingUid: '',
+    bingbingDisplayName: '',
+    bingbingEmail: '',
+    bingbingPendingUid: '',
+    bingbingPendingDisplayName: '',
+    bingbingPendingEmail: '',
+    rejectedUids: {},
+    updatedAt: ''
+  };
+}
+
+function pruneExpiredRejections(accountMeta, nowMs) {
+  if (!accountMeta.rejectedUids || typeof accountMeta.rejectedUids !== 'object') {
+    accountMeta.rejectedUids = {};
+    return;
+  }
+  for (const [k, exp] of Object.entries(accountMeta.rejectedUids)) {
+    if (Number(exp) <= nowMs) delete accountMeta.rejectedUids[k];
+  }
+}
+
+function normalizeProcessedMap(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return deepClone(raw);
+  }
+  return {};
+}
+
+function buildPublicAccountView(accountMeta) {
+  return {
+    liaoClaimed: Boolean(accountMeta.liaoClaimed),
+    liaoDisplayName: accountMeta.liaoClaimed ? (accountMeta.liaoDisplayName || '廖老師') : '',
+    bingbingStatus: accountMeta.bingbingStatus || 'unclaimed',
+    bingbingDisplayName: accountMeta.bingbingStatus === 'approved' ? (accountMeta.bingbingDisplayName || '冰冰') : ''
+  };
+}
+
+function sanitizePublicStep(step) {
+  if (!step || typeof step !== 'object') return null;
+  if (step.kind === 'passBy') {
+    return {
+      kind: 'passBy',
+      atPos: step.atPos,
+      event: step.event
+        ? {
+            title: step.event.title || '',
+            text: step.event.text || '',
+            signed: Number(step.event.signed || 0),
+            amount: Number(step.event.amount || 0),
+            sprite: step.event.sprite || ''
+          }
+        : null
+    };
+  }
+  if (step.kind === 'date') {
+    return {
+      kind: 'date',
+      tileId: step.tileId,
+      resolved: Boolean(step.resolved)
+    };
+  }
+  if (step.kind === 'info') {
+    return {
+      kind: 'info',
+      title: step.title || '',
+      character: step.character || 'caishen',
+      badge: step.badge || '',
+      badgeClass: step.badgeClass || 'badge-gold',
+      body: step.body || '',
+      floatText: step.floatText || '',
+      floatColor: step.floatColor || '',
+      yesText: step.yesText || '確定'
+    };
+  }
+  if (step.kind === 'card') {
+    return {
+      kind: 'card',
+      title: step.title || '',
+      character: step.character || 'tudigong',
+      badge: step.badge || '',
+      badgeClass: step.badgeClass || 'badge-blue',
+      text: step.text || '',
+      resultText: step.resultText || '',
+      effect: step.effect ? deepClone(step.effect) : null,
+      yesText: step.yesText || '知道了'
+    };
+  }
+  if (step.kind === 'buyLand') {
+    return {
+      kind: 'buyLand',
+      tileId: step.tileId,
+      quizDone: Boolean(step.quizDone)
+    };
+  }
+  if (step.kind === 'ownLand') {
+    return {
+      kind: 'ownLand',
+      tileId: step.tileId,
+      justBought: Boolean(step.justBought),
+      parkBonusClaimed: Boolean(step.parkBonusClaimed),
+      quizDone: Boolean(step.quizDone)
+    };
+  }
+  if (step.kind === 'tollPaid') {
+    return {
+      kind: 'tollPaid',
+      tileId: step.tileId,
+      pay: step.pay ? deepClone(step.pay) : null,
+      ownerName: step.ownerName || '',
+      stageName: step.stageName || '',
+      grandName: step.grandName || null,
+      hasFactory: Boolean(step.hasFactory),
+      quizDone: Boolean(step.quizDone)
+    };
+  }
+  return null;
+}
+
+function sanitizePendingTurn(pt) {
+  if (!pt || typeof pt !== 'object') return null;
+  const cleanQueue = Array.isArray(pt.stepQueue)
+    ? pt.stepQueue.map(sanitizePublicStep).filter(Boolean)
+    : [];
+  const rawQuiz = pt.quizState;
+  const cleanQuiz = rawQuiz
+    ? {
+        inQuiz: true,
+        tileId: rawQuiz.tileId,
+        index: Number(rawQuiz.index || 0),
+        total: Array.isArray(rawQuiz.questions) ? rawQuiz.questions.length : Number(rawQuiz.total || 0),
+        returnToBuy: Boolean(rawQuiz.returnToBuy),
+        earnedTotal: Number(rawQuiz.earnedTotal || 0),
+        correctCount: Number(rawQuiz.correctCount || 0)
+      }
+    : null;
+
+  return {
+    turnId: pt.turnId,
+    actorIdx: pt.actorIdx,
+    direction: pt.direction,
+    dice: Array.isArray(pt.dice) ? [...pt.dice] : [],
+    sum: Number(pt.sum || 0),
+    fromPos: pt.fromPos,
+    toPos: pt.toPos,
+    path: Array.isArray(pt.path) ? [...pt.path] : [],
+    startBonus: Number(pt.startBonus || 0),
+    animDone: Boolean(pt.animDone),
+    stepQueue: cleanQueue,
+    quizState: cleanQuiz
+  };
+}
+
+function extractActivePrivateStates(gs) {
+  const pt = gs.state.pendingTurn;
+  if (!pt) {
+    return { activeQuizState: null, activeDateState: null };
+  }
+  const activeQuizState =
+    pt.quizState && Array.isArray(pt.quizState.questions)
+      ? {
+          turnId: pt.turnId,
+          tileId: pt.quizState.tileId,
+          questions: deepClone(pt.quizState.questions),
+          index: Number(pt.quizState.index || 0),
+          earnedTotal: Number(pt.quizState.earnedTotal || 0),
+          correctCount: Number(pt.quizState.correctCount || 0),
+          returnToBuy: Boolean(pt.quizState.returnToBuy),
+          lastFeedback: pt.quizState.lastFeedback ? deepClone(pt.quizState.lastFeedback) : null
+        }
+      : null;
+
+  const dateStep = Array.isArray(pt.stepQueue) ? pt.stepQueue.find((s) => s.kind === 'date') : null;
+  const activeDateState =
+    dateStep && dateStep.event
+      ? {
+          turnId: pt.turnId,
+          tileId: dateStep.tileId,
+          event: deepClone(dateStep.event),
+          resolved: Boolean(dateStep.resolved),
+          result: dateStep.result ? deepClone(dateStep.result) : null
+        }
+      : null;
+
+  return { activeQuizState, activeDateState };
+}
+
+function overlayPrivateActiveStates(gs, privateDoc) {
+  const pt = gs.state.pendingTurn;
+  if (!pt || !privateDoc) return;
+  if (privateDoc.activeQuizState && privateDoc.activeQuizState.turnId === pt.turnId) {
+    pt.quizState = deepClone(privateDoc.activeQuizState);
+  }
+  if (privateDoc.activeDateState && privateDoc.activeDateState.turnId === pt.turnId) {
+    const dateStep = Array.isArray(pt.stepQueue) ? pt.stepQueue.find((s) => s.kind === 'date') : null;
+    if (dateStep) {
+      dateStep.event = deepClone(privateDoc.activeDateState.event);
+      dateStep.resolved = Boolean(privateDoc.activeDateState.resolved);
+      dateStep.result = privateDoc.activeDateState.result ? deepClone(privateDoc.activeDateState.result) : null;
+    }
+  }
+}
+
+function redactPublicLogs(logs) {
+  if (!Array.isArray(logs)) return [];
+  return logs.slice(0, 60).map((entry) => {
+    const safe = {
+      day: Number(entry?.day || 1),
+      type: typeof entry?.type === 'string' ? entry.type : 'info',
+      text: typeof entry?.text === 'string' ? entry.text : ''
+    };
+    if (safe.type === 'date') {
+      const okFormat = safe.text.startsWith('【同格約會') && safe.text.includes('完成同格約會互動');
+      if (!okFormat) {
+        safe.text = '【同格約會】廖老師與冰冰完成同格約會互動！';
+      }
+    }
+    return safe;
+  });
+}
+
+function buildPublicMatchDoc(gs, accountMeta, meta) {
+  const s = gs.state;
+  const cleanTiles = s.tiles.map((t) => {
+    const src = INITIAL_BOARD_TILES[t.id];
+    return {
+      id: t.id,
+      name: t.name,
+      shortName: t.shortName,
+      region: t.region,
+      type: t.type,
+      owner: t.owner ?? null,
+      level: t.level || 0,
+      isFactory: Boolean(t.isFactory),
+      grandId: t.grandId || null,
+      demoQuizCount: Array.isArray(src?.quizzes) ? src.quizzes.length : 0
+    };
+  });
+
+  return {
+    matchId: MATCH_ID,
+    version: 2,
+    mode: 'online',
+    revision: meta.revision,
+    taipeiDateKey: s.taipeiDateKey || meta.taipeiDateKey,
+    pendingDayRollover: Boolean(s.pendingDayRollover),
+    pendingTaiwanDateKey: s.pendingTaiwanDateKey || '',
+    seasonStartDate: s.seasonStartDate,
+    seasonId: s.seasonId,
+    seasonName: s.seasonName,
+    day: s.day,
+    priceIndexPos: s.priceIndexPos,
+    currentPlayer: s.currentPlayer,
+    selectedDiceCount: s.selectedDiceCount,
+    lastDice: Array.isArray(s.lastDice) ? s.lastDice : [],
+    lastDiceSum: s.lastDiceSum || 0,
+    lastDiceActor: s.lastDiceActor ?? null,
+    phase: s.phase || 'idle',
+    pendingTurn: sanitizePendingTurn(s.pendingTurn),
+    settings: { reducedMotion: Boolean(s.settings?.reducedMotion) },
+    tiles: cleanTiles,
+    grandBuildings: deepClone(s.grandBuildings || {}),
+    players: deepClone(s.players),
+    logs: redactPublicLogs(s.logs),
+    account: buildPublicAccountView(accountMeta),
+    collection: {
+      charactersMet: Array.isArray(s.collection?.charactersMet) ? [...s.collection.charactersMet] : [],
+      hallOfFame: Array.isArray(s.collection?.hallOfFame) ? deepClone(s.collection.hallOfFame.slice(0, 12)) : [],
+      bondPoints: Number.isFinite(s.collection?.bondPoints) ? s.collection.bondPoints : 0,
+      dateMemoriesCount: meta.dateMemoriesCount || 0
+    },
+    stats: {
+      totalMoves: s.stats?.totalMoves || 0,
+      lastPassByEvent: s.stats?.lastPassByEvent ? deepClone(s.stats.lastPassByEvent) : null
+    },
+    updatedAt: meta.updatedAt
+  };
+}
+
+function buildPrivateDoc(accountMeta, privState, updatedAt) {
+  const {
+    dateMemories = [],
+    customQuizMeta = {},
+    activeQuizState = null,
+    activeDateState = null
+  } = privState || {};
+  return {
+    matchId: MATCH_ID,
+    liaoUid: accountMeta.liaoUid || '',
+    bingbingUid: accountMeta.bingbingStatus === 'approved' ? accountMeta.bingbingUid || '' : '',
+    bingbingPendingDisplayName:
+      accountMeta.bingbingStatus === 'pending' ? (accountMeta.bingbingPendingDisplayName || '冰冰申請者') : '',
+    dateMemories: Array.isArray(dateMemories) ? deepClone(dateMemories.slice(0, 40)) : [],
+    customQuizMeta: customQuizMeta && typeof customQuizMeta === 'object' ? deepClone(customQuizMeta) : {},
+    activeQuizState: activeQuizState ? deepClone(activeQuizState) : null,
+    activeDateState: activeDateState ? deepClone(activeDateState) : null,
+    updatedAt
+  };
+}
+
+function buildInitialBundle(nowIso, taipeiDateKey) {
+  const gs = new GameState({ persistLocal: false });
+  const { seasonId, seasonName } = getTaipeiYearMonthLabel(taipeiDateKey);
+  gs.state.mode = 'online';
+  gs.state.taipeiDateKey = taipeiDateKey;
+  gs.state.pendingDayRollover = false;
+  gs.state.pendingTaiwanDateKey = null;
+  gs.state.seasonStartDate = `${taipeiDateKey.slice(0, 7)}-01`;
+  gs.state.seasonId = seasonId;
+  gs.state.seasonName = seasonName;
+  gs.state.account = {
+    activeRole: 'guest',
+    liaoClaimed: false,
+    bingbingStatus: 'unclaimed',
+    localHotseat: false
+  };
+  gs.state.logs = [
+    {
+      day: 1,
+      text: `${seasonName}線上正式局已建立！請由廖老師率先使用 Google 帳號認領角色，核准冰冰後開局（台灣時間 UTC+8 每日各 3 次）。`,
+      type: 'info'
+    }
+  ];
+
+  const accountMeta = { ...createInitialAccountMeta(), updatedAt: nowIso };
+  const match = buildPublicMatchDoc(gs, accountMeta, {
+    revision: 1,
+    taipeiDateKey,
+    dateMemoriesCount: 0,
+    updatedAt: nowIso
+  });
+  const privateDoc = buildPrivateDoc(
+    accountMeta,
+    { dateMemories: [], customQuizMeta: {}, activeQuizState: null, activeDateState: null },
+    nowIso
+  );
+  const secretsDoc = {
+    matchId: MATCH_ID,
+    customQuizAnswers: {},
+    activeQuizAnswers: {},
+    processedActionIds: {},
+    accountMeta,
+    updatedAt: nowIso
+  };
+  return { match, privateDoc, secretsDoc };
+}
+
+function applyTaiwanRolloverIfNeeded(gs, todayKey) {
+  if (!gs.state.taipeiDateKey) {
+    gs.state.taipeiDateKey = todayKey;
+    return { changed: true, dayInfo: null };
+  }
+  if (todayKey <= gs.state.taipeiDateKey) return { changed: false, dayInfo: null };
+
+  if (gs.state.pendingTurn) {
+    const already = gs.state.pendingDayRollover && gs.state.pendingTaiwanDateKey === todayKey;
+    gs.state.pendingDayRollover = true;
+    gs.state.pendingTaiwanDateKey = todayKey;
+    return { changed: !already, dayInfo: null, deferred: true };
+  }
+
+  const dayInfo = gs.rolloverTaiwanDay(todayKey);
+  return { changed: true, dayInfo, deferred: false };
+}
+
+function finishQueueIfEmpty(gs) {
+  if (gs.state.pendingTurn && gs.state.pendingTurn.stepQueue.length === 0 && !gs.state.pendingTurn.quizState) {
+    gs.state.pendingTurn = null;
+    gs.state.phase = 'idle';
+    return gs.endTurn();
+  }
+  return null;
+}
+
+function makeHttpError(status, message, code = 'error') {
+  const err = new Error(message);
+  err.status = status;
+  err.code = code;
+  return err;
+}
+
+function createBoundedLimiter({ max, windowMs, maxKeys = 500 }) {
+  const hits = new Map();
+  const check = (key) => {
+    const now = Date.now();
+    const existing = hits.get(key);
+    const arr = existing ? existing.filter((ts) => now - ts < windowMs) : [];
+    if (arr.length >= max) {
+      return false;
+    }
+    arr.push(now);
+    if (hits.has(key)) hits.delete(key);
+    hits.set(key, arr);
+    if (hits.size > maxKeys) {
+      for (const [k, v] of hits.entries()) {
+        if (!v.length || now - v[v.length - 1] >= windowMs) hits.delete(k);
+      }
+      while (hits.size > maxKeys) {
+        const oldestKey = hits.keys().next().value;
+        hits.delete(oldestKey);
+      }
+    }
+    return true;
+  };
+  return {
+    check,
+    middleware: (req, res, next) => {
+      const key = req.ip || req.socket?.remoteAddress || 'unknown';
+      if (!check(key)) {
+        res.status(429).json({ ok: false, error: '操作過於頻繁，請稍後再試。', code: 'rate_limited' });
+        return;
+      }
+      next();
+    }
+  };
+}
+
+function countTotalCustomQuizzes(customQuizMeta) {
+  if (!customQuizMeta || typeof customQuizMeta !== 'object') return 0;
+  return Object.values(customQuizMeta).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0);
+}
+
+export function createApp({
+  db,
+  adminAuth,
+  ownerEmail = process.env.LIAO_OWNER_EMAIL || '',
+  nowFn = () => new Date(),
+  randomDieFn = () => crypto.randomInt(1, 7)
+}) {
+  const app = express();
+  app.disable('x-powered-by');
+  if (process.env.K_SERVICE) {
+    app.set('trust proxy', 1);
+  }
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
+  app.use(express.json({ limit: '64kb' }));
+
+  const configuredOwnerEmail = typeof ownerEmail === 'string' ? ownerEmail.trim().toLowerCase() : '';
+  const matchRef = db.collection(COL_MATCHES).doc(MATCH_ID);
+  const privateRef = db.collection(COL_PRIVATE).doc(MATCH_ID);
+  const secretsRef = db.collection(COL_SECRETS).doc(MATCH_ID);
+
+  const stateLimiter = createBoundedLimiter({ max: 60, windowMs: 60 * 1000, maxKeys: 500 });
+  const actionIpLimiter = createBoundedLimiter({ max: 120, windowMs: 60 * 1000, maxKeys: 500 });
+  const actionUidLimiter = createBoundedLimiter({ max: 90, windowMs: 60 * 1000, maxKeys: 200 });
+
+  async function verifyOptionalAuth(req, { checkRevoked = true } = {}) {
+    const header = req.headers.authorization || '';
+    if (!header.startsWith('Bearer ')) return null;
+    const token = header.slice(7).trim();
+    if (!token) return null;
+    try {
+      return await adminAuth.verifyIdToken(token, checkRevoked);
+    } catch (_) {
+      throw makeHttpError(401, '登入狀態已過期或已撤銷，請重新登入 Google 帳號。', 'invalid_token');
+    }
+  }
+
+  async function loadOrInitTx(tx, nowIso, todayKey) {
+    const [mSnap, pSnap, sSnap] = await Promise.all([
+      tx.get(matchRef),
+      tx.get(privateRef),
+      tx.get(secretsRef)
+    ]);
+    if (!mSnap.exists || !pSnap.exists || !sSnap.exists) {
+      const init = buildInitialBundle(nowIso, todayKey);
+      tx.set(matchRef, init.match);
+      tx.set(privateRef, init.privateDoc);
+      tx.set(secretsRef, init.secretsDoc);
+      return {
+        match: init.match,
+        privateDoc: init.privateDoc,
+        secretsDoc: init.secretsDoc,
+        created: true
+      };
+    }
+    return {
+      match: mSnap.data(),
+      privateDoc: pSnap.data(),
+      secretsDoc: sSnap.data(),
+      created: false
+    };
+  }
+
+  function formatResponse(match, privateDoc, accountMeta, viewerRole, viewerUid, extra = {}) {
+    const isPendingApplicant = Boolean(
+      viewerUid && accountMeta?.bingbingStatus === 'pending' && viewerUid === accountMeta.bingbingPendingUid
+    );
+    const isLiaoPending = viewerRole === 'liao' && accountMeta?.bingbingStatus === 'pending';
+    const pendingClaimName = isLiaoPending ? (accountMeta.bingbingPendingDisplayName || '冰冰申請者') : '';
+    const pendingClaimEmail = isLiaoPending ? (accountMeta.bingbingPendingEmail || '') : '';
+
+    return {
+      ok: true,
+      viewerRole,
+      pendingApplicant: isPendingApplicant,
+      pendingClaimName,
+      pendingClaimEmail,
+      match,
+      privateData: viewerRole === 'guest' ? null : privateDoc,
+      ...extra
+    };
+  }
+
+  function handleError(res, err) {
+    const status = err?.status && err.status >= 400 && err.status < 600 ? err.status : 500;
+    if (status >= 500) {
+      console.error('[online-api]', err);
+      res.status(status).json({ ok: false, error: '伺服器暫時發生錯誤，請稍後再試。', code: err?.code || 'server_error' });
+      return;
+    }
+    res.status(status).json({ ok: false, error: err.message || '請求無法完成。', code: err.code || 'bad_request' });
+  }
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, taipeiDate: getTaipeiDateKey(nowFn()) });
+  });
+
+  app.get('/api/online/state', stateLimiter.middleware, async (req, res) => {
+    try {
+      const decoded = await verifyOptionalAuth(req, { checkRevoked: true });
+      const verified = isVerifiedGoogleToken(decoded);
+      const viewerUid = verified ? decoded.uid : '';
+      const now = nowFn();
+      const nowIso = now.toISOString();
+      const todayKey = getTaipeiDateKey(now);
+
+      const [mSnap, pSnap, sSnap] = await Promise.all([
+        matchRef.get(),
+        privateRef.get(),
+        secretsRef.get()
+      ]);
+
+      if (mSnap.exists && pSnap.exists && sSnap.exists) {
+        const match = mSnap.data();
+        if (match.taipeiDateKey && todayKey <= match.taipeiDateKey) {
+          const privateDoc = pSnap.data();
+          const accountMeta = sSnap.data().accountMeta || createInitialAccountMeta();
+          const viewerRole = getViewerRole(viewerUid, accountMeta);
+          res.json(formatResponse(match, privateDoc, accountMeta, viewerRole, viewerUid));
+          return;
+        }
+      }
+
+      const out = await db.runTransaction(async (tx) => {
+        const { match, privateDoc, secretsDoc, created } = await loadOrInitTx(tx, nowIso, todayKey);
+        const accountMeta = secretsDoc.accountMeta || createInitialAccountMeta();
+        const viewerRole = getViewerRole(viewerUid, accountMeta);
+
+        if (created) {
+          return { match, privateDoc, accountMeta, viewerRole, viewerUid, dayInfo: null };
+        }
+
+        const gs = new GameState({ persistLocal: false });
+        gs.hydrate(match, { silent: true });
+        overlayPrivateActiveStates(gs, privateDoc);
+        gs.state.collection.dateMemories = deepClone(privateDoc.dateMemories || []);
+
+        const rollCheck = applyTaiwanRolloverIfNeeded(gs, todayKey);
+        if (!rollCheck.changed) {
+          return { match, privateDoc, accountMeta, viewerRole, viewerUid, dayInfo: null };
+        }
+
+        const { activeQuizState, activeDateState } = extractActivePrivateStates(gs);
+        const nextRev = (match.revision || 0) + 1;
+        const nextMatch = buildPublicMatchDoc(gs, accountMeta, {
+          revision: nextRev,
+          taipeiDateKey: gs.state.taipeiDateKey,
+          dateMemoriesCount: (privateDoc.dateMemories || []).length,
+          updatedAt: nowIso
+        });
+        const nextPrivate = buildPrivateDoc(
+          accountMeta,
+          {
+            dateMemories: privateDoc.dateMemories || [],
+            customQuizMeta: privateDoc.customQuizMeta || {},
+            activeQuizState,
+            activeDateState
+          },
+          nowIso
+        );
+        tx.set(matchRef, nextMatch);
+        tx.set(privateRef, nextPrivate);
+        return { match: nextMatch, privateDoc: nextPrivate, accountMeta, viewerRole, viewerUid, dayInfo: rollCheck.dayInfo };
+      });
+
+      res.json(
+        formatResponse(
+          out.match,
+          out.privateDoc,
+          out.accountMeta,
+          out.viewerRole,
+          out.viewerUid,
+          out.dayInfo ? { dayInfo: out.dayInfo } : {}
+        )
+      );
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.post('/api/online/action', actionIpLimiter.middleware, async (req, res) => {
+    try {
+      const decoded = await verifyOptionalAuth(req, { checkRevoked: true });
+      if (!decoded || !decoded.uid) {
+        throw makeHttpError(401, '請先使用 Google 帳號登入後再操作。', 'auth_required');
+      }
+      if (!isVerifiedGoogleToken(decoded)) {
+        throw makeHttpError(403, '必須使用已驗證信箱的 Google 帳號登入。', 'google_verified_required');
+      }
+      if (!actionUidLimiter.check(decoded.uid)) {
+        throw makeHttpError(429, '操作過於頻繁，請稍後再試。', 'rate_limited');
+      }
+
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        throw makeHttpError(400, '無效的請求格式。', 'bad_body');
+      }
+      const { actionId, type } = req.body;
+      const rawPayload = req.body.payload;
+      if (rawPayload !== undefined && (rawPayload === null || typeof rawPayload !== 'object' || Array.isArray(rawPayload))) {
+        throw makeHttpError(400, '無效的參數格式 payload。', 'bad_payload');
+      }
+      const payload = rawPayload || {};
+
+      if (typeof actionId !== 'string' || !ACTION_ID_RE.test(actionId)) {
+        throw makeHttpError(400, '無效的 actionId', 'bad_action_id');
+      }
+      if (typeof type !== 'string' || !type) {
+        throw makeHttpError(400, '缺少操作類型 type', 'bad_type');
+      }
+
+      const now = nowFn();
+      const nowMs = now.getTime();
+      const nowIso = now.toISOString();
+      const todayKey = getTaipeiDateKey(now);
+      const viewerUid = decoded.uid;
+      // 絕不使用 Email 或含 '@' 的名稱作為公開顯示名稱
+      const rawName = sanitizeText(decoded.name || '', 40);
+      const viewerName = rawName.includes('@') ? '' : rawName;
+      const viewerEmail = sanitizeText(decoded.email || '', 160);
+
+      const out = await db.runTransaction(async (tx) => {
+        const { match, privateDoc, secretsDoc } = await loadOrInitTx(tx, nowIso, todayKey);
+        const accountMeta = deepClone(secretsDoc.accountMeta || createInitialAccountMeta());
+        pruneExpiredRejections(accountMeta, nowMs);
+        const processedMap = normalizeProcessedMap(secretsDoc.processedActionIds);
+        const uidProcessed = Array.isArray(processedMap[viewerUid]) ? [...processedMap[viewerUid]] : [];
+        let viewerRole = getViewerRole(viewerUid, accountMeta);
+
+        if (uidProcessed.includes(actionId)) {
+          return {
+            match,
+            privateDoc,
+            accountMeta,
+            viewerRole,
+            viewerUid,
+            idempotent: true,
+            extra: {}
+          };
+        }
+
+        const gs = new GameState({ persistLocal: false });
+        gs.hydrate(match, { silent: true });
+        overlayPrivateActiveStates(gs, privateDoc);
+        gs.state.mode = 'online';
+        gs.state.account = { ...buildPublicAccountView(accountMeta), activeRole: viewerRole, localHotseat: false };
+        gs.state.collection.dateMemories = deepClone(privateDoc.dateMemories || []);
+
+        const dateMemories = deepClone(privateDoc.dateMemories || []);
+        const customQuizMeta = deepClone(privateDoc.customQuizMeta || {});
+        const customQuizAnswers = deepClone(secretsDoc.customQuizAnswers || {});
+        const activeQuizAnswers = deepClone(secretsDoc.activeQuizAnswers || {});
+
+        const preRoll = applyTaiwanRolloverIfNeeded(gs, todayKey);
+        let extra = preRoll.dayInfo ? { dayInfo: preRoll.dayInfo } : {};
+
+        const requireActiveTurnPlayer = () => {
+          if (viewerRole === 'guest') {
+            throw makeHttpError(403, '訪客模式僅供觀戰，無法進行遊戲操作。', 'guest_forbidden');
+          }
+          if (!accountMeta.liaoClaimed || accountMeta.bingbingStatus !== 'approved') {
+            throw makeHttpError(403, '請先完成廖老師認領並核准冰冰後再開局。', 'claim_incomplete');
+          }
+          const expected = gs.activePlayer.roleKey;
+          if (viewerRole !== expected) {
+            throw makeHttpError(403, `現在輪到「${gs.activePlayer.name}」，請等候對方操作。`, 'not_your_turn');
+          }
+          return gs.state.currentPlayer;
+        };
+
+        const requireCoupleMember = () => {
+          if (viewerRole === 'guest') {
+            throw makeHttpError(403, '僅限已認領的雙人玩家操作。', 'guest_forbidden');
+          }
+        };
+
+        if (type === 'claimLiao') {
+          if (!configuredOwnerEmail) {
+            throw makeHttpError(503, '伺服器尚未設定主帳號認領白名單（LIAO_OWNER_EMAIL）。', 'owner_email_unconfigured');
+          }
+          if (accountMeta.liaoClaimed) {
+            throw makeHttpError(409, '廖老師主帳號已被認領。', 'already_claimed');
+          }
+          if (viewerEmail.toLowerCase() !== configuredOwnerEmail) {
+            throw makeHttpError(403, '此 Google 帳號不符合主帳號認領資格。', 'owner_email_mismatch');
+          }
+          accountMeta.liaoClaimed = true;
+          accountMeta.liaoUid = viewerUid;
+          accountMeta.liaoDisplayName = viewerName || '廖老師';
+          accountMeta.liaoEmail = viewerEmail;
+          accountMeta.updatedAt = nowIso;
+          viewerRole = 'liao';
+          gs.addLog(`廖老師（${accountMeta.liaoDisplayName}）已認領主帳號！`, 'good');
+        } else if (type === 'requestBingbing') {
+          if (!accountMeta.liaoClaimed) {
+            throw makeHttpError(409, '請先由廖老師認領主帳號後再申請冰冰。', 'liao_unclaimed');
+          }
+          if (viewerUid === accountMeta.liaoUid) {
+            throw makeHttpError(409, '廖老師主帳號無法重複申請冰冰角色。', 'same_account');
+          }
+          if (accountMeta.bingbingStatus === 'approved') {
+            throw makeHttpError(409, '冰冰角色已核准認領。', 'already_approved');
+          }
+          const cooldownUntil = Number(accountMeta.rejectedUids[viewerUid] || 0);
+          if (cooldownUntil > nowMs) {
+            throw makeHttpError(429, '申請剛被退回或解除，請稍後 10 分鐘再試。', 'claim_cooldown');
+          }
+          if (accountMeta.bingbingStatus === 'pending' && accountMeta.bingbingPendingUid === viewerUid) {
+            // 同一申請者重複提交直接冪等返回，不洗版紀錄也不遞增 revision
+            return { match, privateDoc, accountMeta, viewerRole, viewerUid, idempotent: true, extra: {} };
+          }
+          if (accountMeta.bingbingStatus === 'pending' && accountMeta.bingbingPendingUid !== viewerUid) {
+            throw makeHttpError(409, '目前已有另一筆冰冰認領申請待核准。', 'already_pending');
+          }
+          accountMeta.bingbingStatus = 'pending';
+          accountMeta.bingbingPendingUid = viewerUid;
+          accountMeta.bingbingPendingDisplayName = viewerName || '冰冰申請者';
+          accountMeta.bingbingPendingEmail = viewerEmail;
+          accountMeta.updatedAt = nowIso;
+          gs.addLog('收到「冰冰」角色認領申請，等待廖老師核准一次。', 'info');
+        } else if (type === 'approveBingbing') {
+          if (viewerRole !== 'liao') {
+            throw makeHttpError(403, '只有廖老師可以核准冰冰認領申請。', 'liao_only');
+          }
+          if (accountMeta.bingbingStatus !== 'pending' || !accountMeta.bingbingPendingUid) {
+            throw makeHttpError(409, '目前沒有待核准的冰冰申請。', 'no_pending_claim');
+          }
+          accountMeta.bingbingStatus = 'approved';
+          accountMeta.bingbingUid = accountMeta.bingbingPendingUid;
+          accountMeta.bingbingDisplayName = accountMeta.bingbingPendingDisplayName || '冰冰';
+          accountMeta.bingbingEmail = accountMeta.bingbingPendingEmail || '';
+          accountMeta.bingbingPendingUid = '';
+          accountMeta.bingbingPendingDisplayName = '';
+          accountMeta.bingbingPendingEmail = '';
+          accountMeta.updatedAt = nowIso;
+          gs.addLog(`廖老師已核准「冰冰」（${accountMeta.bingbingDisplayName}）認領！正式開啟雙手機連線對局。`, 'good');
+        } else if (type === 'rejectBingbing') {
+          if (viewerRole !== 'liao') {
+            throw makeHttpError(403, '只有廖老師可以退回申請。', 'liao_only');
+          }
+          if (accountMeta.bingbingStatus !== 'pending') {
+            throw makeHttpError(409, '目前沒有待處理的申請。', 'no_pending_claim');
+          }
+          if (accountMeta.bingbingPendingUid) {
+            accountMeta.rejectedUids[accountMeta.bingbingPendingUid] = nowMs + CLAIM_REJECT_COOLDOWN_MS;
+          }
+          accountMeta.bingbingStatus = 'unclaimed';
+          accountMeta.bingbingPendingUid = '';
+          accountMeta.bingbingPendingDisplayName = '';
+          accountMeta.bingbingPendingEmail = '';
+          accountMeta.updatedAt = nowIso;
+          gs.addLog('廖老師已退回冰冰認領申請，可稍後重新送出。', 'info');
+        } else if (type === 'revokeBingbing') {
+          if (viewerRole !== 'liao') {
+            throw makeHttpError(403, '只有廖老師可以解除冰冰綁定。', 'liao_only');
+          }
+          if (accountMeta.bingbingStatus !== 'approved') {
+            throw makeHttpError(409, '目前沒有已綁定的冰冰帳號。', 'no_approved_bingbing');
+          }
+          if (accountMeta.bingbingUid) {
+            accountMeta.rejectedUids[accountMeta.bingbingUid] = nowMs + CLAIM_REJECT_COOLDOWN_MS;
+          }
+          accountMeta.bingbingStatus = 'unclaimed';
+          accountMeta.bingbingUid = '';
+          accountMeta.bingbingDisplayName = '';
+          accountMeta.bingbingEmail = '';
+          accountMeta.updatedAt = nowIso;
+          // 防止被解除帳號卡住冰冰未完成的回合
+          if (gs.state.pendingTurn && gs.state.pendingTurn.actorIdx === 1) {
+            gs.state.pendingTurn = null;
+            gs.state.phase = 'idle';
+            gs.state.currentPlayer = 0;
+          }
+          gs.addLog('廖老師已解除冰冰角色綁定，等待重新認領與核准。', 'info');
+        } else if (type === 'selectDice') {
+          requireActiveTurnPlayer();
+          const cnt = payload.count;
+          if (typeof cnt !== 'number' || !Number.isInteger(cnt) || !gs.setSelectedDiceCount(cnt)) {
+            throw makeHttpError(400, '無法切換該骰子數量（道具不足或回合未結束）。', 'invalid_dice_count');
+          }
+        } else if (type === 'roll') {
+          requireActiveTurnPlayer();
+          if (gs.state.pendingTurn) {
+            throw makeHttpError(409, '尚有未結算事件，請先完成後再擲骰。', 'pending_turn');
+          }
+          const actor = gs.activePlayer;
+          if (actor.rollsLeft <= 0) {
+            throw makeHttpError(409, `今日 ${actor.name} 的 3 次擲骰已用完，請等台灣時間 00:00 恢復！`, 'no_rolls_left');
+          }
+          let count = Number(gs.state.selectedDiceCount) || 1;
+          if (count === 2 && actor.items.dice2 > 0) actor.items.dice2 -= 1;
+          else if (count === 3 && actor.items.dice3 > 0) actor.items.dice3 -= 1;
+          else count = 1;
+          const serverDice = Array.from({ length: count }, () => randomDieFn());
+          const pt = gs.beginTurnRoll(serverDice, { bypassLock: true });
+          if (!pt) {
+            throw makeHttpError(409, '無法開始擲骰，請重新同步狀態。', 'roll_failed');
+          }
+          extra.rolled = { dice: serverDice, sum: pt.sum, actorIdx: pt.actorIdx, turnId: pt.turnId };
+        } else if (type === 'stepAck') {
+          requireActiveTurnPlayer();
+          const pt = gs.state.pendingTurn;
+          if (!pt || !pt.stepQueue.length) {
+            throw makeHttpError(409, '目前沒有待確認事件。', 'no_pending_step');
+          }
+          if (pt.quizState) {
+            throw makeHttpError(409, '請先完成景點問答後再繼續。', 'quiz_open');
+          }
+          const head = pt.stepQueue[0];
+          if (!['passBy', 'info', 'card', 'tollPaid'].includes(head.kind)) {
+            throw makeHttpError(400, '此事件需使用專用操作回應。', 'wrong_step_kind');
+          }
+          gs.shiftPendingStep();
+          if (head.kind === 'card' && head.effect?.type === 'advance') {
+            const adv = gs.applyDogAdvance(head.effect.steps);
+            if (adv) extra.dogAdvance = adv;
+          }
+          const dayInfo = finishQueueIfEmpty(gs);
+          if (dayInfo?.newDayTriggered) extra.dayInfo = dayInfo;
+        } else if (type === 'dateChoose') {
+          const actorIdx = requireActiveTurnPlayer();
+          const pt = gs.state.pendingTurn;
+          if (!pt || !pt.stepQueue.length || pt.stepQueue[0].kind !== 'date') {
+            throw makeHttpError(409, '目前沒有同格約會事件。', 'no_date_step');
+          }
+          const step = pt.stepQueue[0];
+          if (payload.ackOutcome) {
+            if (!step.resolved) throw makeHttpError(409, '請先選擇約會互動選項。', 'date_not_chosen');
+            gs.shiftPendingStep();
+            const dayInfo = finishQueueIfEmpty(gs);
+            if (dayInfo?.newDayTriggered) extra.dayInfo = dayInfo;
+          } else {
+            if (step.resolved) {
+              throw makeHttpError(409, '本場約會互動已結算，請先關閉紀念視窗。', 'date_already_resolved');
+            }
+            const opts = step.event?.options || [];
+            if (
+              typeof payload.optionIdx !== 'number' ||
+              !Number.isInteger(payload.optionIdx) ||
+              payload.optionIdx < 0 ||
+              payload.optionIdx >= opts.length
+            ) {
+              throw makeHttpError(400, '無效的約會選項索引。', 'bad_option');
+            }
+            const opt = opts[payload.optionIdx];
+            gs.state.collection.dateMemories = deepClone(dateMemories);
+            const result = gs.resolveDateOption(opt, actorIdx, step.tileId, step.event);
+            if (gs.state.logs[0] && gs.state.logs[0].type === 'date') {
+              const tileName = gs.state.tiles[step.tileId]?.name || '台灣環島路';
+              gs.state.logs[0].text = `【同格約會・${tileName}】廖老師與冰冰完成同格約會互動（默契 +${result.bondGain}）！`;
+            }
+            step.resolved = true;
+            step.result = result;
+            dateMemories.length = 0;
+            dateMemories.push(...(gs.state.collection.dateMemories || []).slice(0, 40));
+            extra.dateResult = result;
+          }
+        } else if (type === 'buyDecision') {
+          const actorIdx = requireActiveTurnPlayer();
+          const pt = gs.state.pendingTurn;
+          if (!pt || !pt.stepQueue.length || pt.stepQueue[0].kind !== 'buyLand') {
+            throw makeHttpError(409, '目前不是購地階段。', 'no_buy_step');
+          }
+          if (pt.quizState) {
+            throw makeHttpError(409, '請先完成景點問答後再決定購地。', 'quiz_open');
+          }
+          const step = pt.stepQueue[0];
+          if (payload.decision === 'buy') {
+            if (!gs.buyLand(step.tileId, actorIdx)) {
+              throw makeHttpError(400, '現金不足或該地已被購買。', 'cannot_buy');
+            }
+            gs.replaceCurrentPendingStep({ kind: 'ownLand', tileId: step.tileId, justBought: true });
+          } else if (payload.decision === 'pass') {
+            gs.shiftPendingStep();
+            const dayInfo = finishQueueIfEmpty(gs);
+            if (dayInfo?.newDayTriggered) extra.dayInfo = dayInfo;
+          } else {
+            throw makeHttpError(400, '無效的購地決定（僅接受 buy 或 pass）。', 'bad_decision');
+          }
+        } else if (type === 'ownLandAction') {
+          const actorIdx = requireActiveTurnPlayer();
+          const pt = gs.state.pendingTurn;
+          if (!pt || !pt.stepQueue.length || pt.stepQueue[0].kind !== 'ownLand') {
+            throw makeHttpError(409, '目前不是自家地產操作階段。', 'no_own_land_step');
+          }
+          if (pt.quizState) {
+            throw makeHttpError(409, '請先完成景點問答後再操作地產。', 'quiz_open');
+          }
+          const step = pt.stepQueue[0];
+          const tile = gs.state.tiles[step.tileId];
+          const action = payload.action;
+          const grandCtx = gs.getGrandBuildOptions(tile.id, actorIdx);
+
+          if (action === 'upgrade') {
+            if (!gs.upgradeLand(tile.id, actorIdx)) throw makeHttpError(400, '無法升級建築。', 'cannot_upgrade');
+          } else if (action === 'factory') {
+            if (!gs.buildFactory(tile.id, actorIdx)) throw makeHttpError(400, '現金不足或已完成觀光入股。', 'cannot_sharehold');
+          } else if (action === 'grand') {
+            const picked = payload.grandType;
+            let gb = null;
+            if (picked === 'mall' && grandCtx.pairTileIds) {
+              gb = gs.buildGrandBuilding('mall', grandCtx.pairTileIds, actorIdx);
+            } else if (picked === 'museum' && grandCtx.pairTileIds) {
+              gb = gs.buildGrandBuilding('museum', grandCtx.pairTileIds, actorIdx);
+            } else if (picked === 'park' && grandCtx.tripleTileIds) {
+              gb = gs.buildGrandBuilding('park', grandCtx.tripleTileIds, actorIdx);
+            } else if (picked === 'expand_park' && grandCtx.expandTileIds) {
+              gb = gs.buildGrandBuilding('park', grandCtx.expandTileIds, actorIdx, {
+                expandFromGrandId: grandCtx.expandFromGrandId
+              });
+            }
+            if (!gb) throw makeHttpError(400, '條件或現金不足，無法興建大型建築。', 'cannot_build_grand');
+            extra.grandBuilt = { id: gb.id, type: gb.type, name: GRAND_BUILDINGS_CONFIG[gb.type]?.name || gb.type };
+          } else if (action === 'upgradeGrand' && grandCtx.existingGrand) {
+            const gb = gs.upgradeGrandBuilding(grandCtx.existingGrand.id, actorIdx);
+            if (!gb) throw makeHttpError(400, '無法升級大型建築。', 'cannot_upgrade_grand');
+          } else if (action === 'expandPark' && grandCtx.canExpandToPark) {
+            const gb = gs.buildGrandBuilding('park', grandCtx.expandTileIds, actorIdx, {
+              expandFromGrandId: grandCtx.expandFromGrandId
+            });
+            if (!gb) throw makeHttpError(400, '現金不足，無法擴建夢幻遊樂園。', 'cannot_expand_park');
+          } else if (action === 'parkBonus' && grandCtx.existingGrand?.type === 'park' && !step.parkBonusClaimed) {
+            const bonus = gs.claimParkFestivalBonus(grandCtx.existingGrand.id, actorIdx);
+            step.parkBonusClaimed = true;
+            extra.parkBonus = bonus;
+          } else if (action !== 'skip') {
+            throw makeHttpError(400, '不支援的自家地產操作。', 'bad_own_action');
+          }
+
+          if (action !== 'parkBonus') {
+            gs.shiftPendingStep();
+            const dayInfo = finishQueueIfEmpty(gs);
+            if (dayInfo?.newDayTriggered) extra.dayInfo = dayInfo;
+          }
+        } else if (type === 'quizStart') {
+          requireActiveTurnPlayer();
+          const pt = gs.state.pendingTurn;
+          if (!pt || !pt.stepQueue.length) throw makeHttpError(409, '目前沒有可答題的景點事件。', 'no_quiz_step');
+          const head = pt.stepQueue[0];
+          if (!['buyLand', 'ownLand', 'tollPaid'].includes(head.kind)) {
+            throw makeHttpError(409, '目前事件不支援答題。', 'quiz_not_allowed');
+          }
+          if (head.quizDone) {
+            throw makeHttpError(409, '本回合此景點已完成問答，無法重複答題。', 'quiz_already_done');
+          }
+          if (pt.quizState) throw makeHttpError(409, '問答已在進行中。', 'quiz_in_progress');
+          const reqCount = payload.count;
+          if (typeof reqCount !== 'number' || !Number.isInteger(reqCount) || reqCount < 1 || reqCount > 3) {
+            throw makeHttpError(400, '問答題數必須為 1 到 3 的整數。', 'bad_quiz_count');
+          }
+          const tileId = head.tileId;
+          const tileSrc = INITIAL_BOARD_TILES[tileId];
+          const customsMeta = Array.isArray(customQuizMeta[tileId]) ? customQuizMeta[tileId] : [];
+          const customsAns = Array.isArray(customQuizAnswers[tileId]) ? customQuizAnswers[tileId] : [];
+
+          const combined = [];
+          for (let i = 0; i < customsMeta.length; i++) {
+            const m = customsMeta[i];
+            const a = customsAns.find((x) => x.id === m.id) || customsAns[i];
+            if (!m || !a) continue;
+            combined.push({
+              id: m.id,
+              q: m.q,
+              options: m.options,
+              reward: m.reward || 650,
+              isCustom: true,
+              photoUrl: m.photoUrl || '',
+              answer: a.answer,
+              fact: a.fact || '雙人專屬旅遊回憶題！'
+            });
+          }
+          const demoList = Array.isArray(tileSrc?.quizzes) ? tileSrc.quizzes : [];
+          for (let i = 0; i < demoList.length; i++) {
+            const d = demoList[i];
+            combined.push({
+              id: `demo_${tileId}_${i}`,
+              q: d.q,
+              options: d.options,
+              reward: d.reward || 450,
+              isCustom: false,
+              photoUrl: '',
+              answer: d.answer,
+              fact: d.fact || ''
+            });
+          }
+          if (combined.length === 0) {
+            throw makeHttpError(400, '此景點目前沒有題目。', 'no_questions');
+          }
+
+          const picked = combined.slice(0, Math.min(reqCount, combined.length));
+          activeQuizAnswers[pt.turnId] = picked.map((x) => ({
+            id: x.id,
+            answer: x.answer,
+            fact: x.fact,
+            options: x.options,
+            reward: x.reward,
+            isCustom: x.isCustom
+          }));
+          pt.quizState = {
+            tileId,
+            questions: picked.map((x) => ({
+              id: x.id,
+              q: x.q,
+              options: x.options,
+              reward: x.reward,
+              isCustom: x.isCustom,
+              photoUrl: x.photoUrl || ''
+            })),
+            index: 0,
+            earnedTotal: 0,
+            correctCount: 0,
+            returnToBuy: head.kind === 'buyLand',
+            lastFeedback: null
+          };
+        } else if (type === 'quizAnswer') {
+          const actorIdx = requireActiveTurnPlayer();
+          const pt = gs.state.pendingTurn;
+          if (!pt || !pt.quizState || !Array.isArray(pt.quizState.questions)) {
+            throw makeHttpError(409, '目前沒有進行中的問答。', 'no_quiz_open');
+          }
+          const qs = pt.quizState;
+          const ansList = activeQuizAnswers[pt.turnId];
+          if (!Array.isArray(ansList) || qs.index >= ansList.length) {
+            throw makeHttpError(409, '問答已完成，請先關閉總結。', 'quiz_done');
+          }
+          const secretQ = ansList[qs.index];
+          const chosenIdx = payload.choiceIdx;
+          if (typeof chosenIdx !== 'number' || !Number.isInteger(chosenIdx) || chosenIdx < 0 || chosenIdx >= secretQ.options.length) {
+            throw makeHttpError(400, '無效的選項索引。', 'bad_choice');
+          }
+          const ok = chosenIdx === secretQ.answer;
+          const reward = gs.recordQuizReward(actorIdx, qs.tileId, secretQ.reward || 450, ok);
+          if (ok) {
+            qs.correctCount += 1;
+            qs.earnedTotal += reward;
+          }
+          qs.lastFeedback = {
+            ok,
+            reward,
+            fact: secretQ.fact,
+            correctOption: secretQ.options[secretQ.answer],
+            index: qs.index
+          };
+          qs.index += 1;
+          extra.quizFeedback = qs.lastFeedback;
+        } else if (type === 'quizFinish') {
+          requireActiveTurnPlayer();
+          const pt = gs.state.pendingTurn;
+          if (!pt || !pt.quizState) throw makeHttpError(409, '目前沒有進行中的問答。', 'no_quiz_open');
+          const wasReturnToBuy = Boolean(pt.quizState.returnToBuy);
+          delete activeQuizAnswers[pt.turnId];
+          pt.quizState = null;
+          if (pt.stepQueue[0]) pt.stepQueue[0].quizDone = true;
+          if (!wasReturnToBuy || pt.stepQueue[0]?.kind !== 'buyLand') {
+            gs.shiftPendingStep();
+            const dayInfo = finishQueueIfEmpty(gs);
+            if (dayInfo?.newDayTriggered) extra.dayInfo = dayInfo;
+          }
+        } else if (type === 'addCustomQuiz') {
+          requireCoupleMember();
+          const rawTileId = payload.tileId;
+          if (typeof rawTileId !== 'number' || !Number.isInteger(rawTileId)) {
+            throw makeHttpError(400, '無效的景點 ID（必須為整數）。', 'bad_tile');
+          }
+          const tile = INITIAL_BOARD_TILES[rawTileId];
+          if (!tile || tile.type !== 'land') throw makeHttpError(400, '無效的景點 ID。', 'bad_tile');
+
+          const q = cleanText(payload.q);
+          if (!q || q.length > 240) {
+            throw makeHttpError(400, '題目不可為空白且不可超過 240 字。', 'bad_quiz');
+          }
+          const rawOpts = payload.options;
+          if (!Array.isArray(rawOpts) || rawOpts.length < 2 || rawOpts.length > 4) {
+            throw makeHttpError(400, '選項必須為 2 到 4 個陣列項目。', 'bad_quiz');
+          }
+          const options = [];
+          for (const entry of rawOpts) {
+            if (typeof entry !== 'string') {
+              throw makeHttpError(400, '所有選項必須為文字。', 'bad_quiz');
+            }
+            const cleaned = cleanText(entry);
+            if (!cleaned || cleaned.length > 120) {
+              throw makeHttpError(400, '選項不可為空白且不可超過 120 字。', 'bad_quiz');
+            }
+            options.push(cleaned);
+          }
+          const answer = payload.answer;
+          if (typeof answer !== 'number' || !Number.isInteger(answer) || answer < 0 || answer >= options.length) {
+            throw makeHttpError(400, '正解索引超出選項範圍。', 'bad_answer');
+          }
+          const rawFact = payload.fact === undefined ? '雙人專屬旅遊回憶題！' : payload.fact;
+          if (typeof rawFact !== 'string') {
+            throw makeHttpError(400, '小知識解析必須為文字。', 'bad_fact');
+          }
+          const fact = cleanText(rawFact) || '雙人專屬旅遊回憶題！';
+          if (fact.length > 260) {
+            throw makeHttpError(400, '小知識解析不可超過 260 字。', 'bad_fact');
+          }
+          const photoUrl = sanitizeUrl(payload.photoUrl || '');
+          if (photoUrl === null) {
+            throw makeHttpError(400, '照片連結僅支援合法的 https:// 網址。', 'bad_photo_url');
+          }
+          if (!Array.isArray(customQuizMeta[rawTileId])) customQuizMeta[rawTileId] = [];
+          if (!Array.isArray(customQuizAnswers[rawTileId])) customQuizAnswers[rawTileId] = [];
+          if (customQuizMeta[rawTileId].length >= TILE_CUSTOM_QUIZ_LIMIT) {
+            throw makeHttpError(400, `單一景點自訂題已達上限（${TILE_CUSTOM_QUIZ_LIMIT} 題）。`, 'quiz_limit');
+          }
+          if (countTotalCustomQuizzes(customQuizMeta) >= GLOBAL_CUSTOM_QUIZ_LIMIT) {
+            throw makeHttpError(400, `總自訂回憶題已達上限（${GLOBAL_CUSTOM_QUIZ_LIMIT} 題）。`, 'global_quiz_limit');
+          }
+          const qId = `cq_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+          customQuizMeta[rawTileId].push({
+            id: qId,
+            q,
+            options,
+            reward: 650,
+            isCustom: true,
+            photoUrl,
+            createdByRole: viewerRole,
+            createdAt: nowIso
+          });
+          customQuizAnswers[rawTileId].push({ id: qId, answer, fact });
+          gs.addLog(`${viewerRole === 'liao' ? '廖老師' : '冰冰'}新增了一題「${tile.shortName}」私人回憶題！`, 'info');
+        } else if (type === 'deleteCustomQuiz') {
+          requireCoupleMember();
+          const rawTileId = payload.tileId;
+          const quizId = payload.quizId;
+          if (typeof rawTileId !== 'number' || !Number.isInteger(rawTileId)) {
+            throw makeHttpError(400, '無效的景點 ID（必須為整數）。', 'bad_tile');
+          }
+          if (typeof quizId !== 'string' || !quizId || quizId.length > 80) {
+            throw makeHttpError(400, '無效的題目 ID。', 'bad_quiz_id');
+          }
+          const metaList = Array.isArray(customQuizMeta[rawTileId]) ? customQuizMeta[rawTileId] : [];
+          const nextMetaList = metaList.filter((m) => m.id !== quizId);
+          if (nextMetaList.length === metaList.length) {
+            throw makeHttpError(404, '找不到要刪除的自訂題目。', 'quiz_not_found');
+          }
+          customQuizMeta[rawTileId] = nextMetaList;
+          const ansList = Array.isArray(customQuizAnswers[rawTileId]) ? customQuizAnswers[rawTileId] : [];
+          customQuizAnswers[rawTileId] = ansList.filter((a) => a.id !== quizId);
+          if (!customQuizMeta[rawTileId].length) delete customQuizMeta[rawTileId];
+          if (!customQuizAnswers[rawTileId].length) delete customQuizAnswers[rawTileId];
+          const tileName = INITIAL_BOARD_TILES[rawTileId]?.shortName || '景點';
+          gs.addLog(`${viewerRole === 'liao' ? '廖老師' : '冰冰'}移除了一題「${tileName}」私人回憶題。`, 'info');
+        } else if (type === 'seasonReset') {
+          if (viewerRole !== 'liao') {
+            throw makeHttpError(403, '只有廖老師可以執行線上賽季結算與重置。', 'liao_only');
+          }
+          if (gs.state.pendingTurn) {
+            throw makeHttpError(409, '尚有未結算事件，請先完成後再執行賽季重置。', 'pending_turn');
+          }
+          const prevKey = gs.state.taipeiDateKey || todayKey;
+          gs.state.collection.dateMemories = deepClone(dateMemories);
+          const rec = gs.monthlySeasonReset({ bypassAuth: true, advanceToNextMonth: false });
+          const { seasonId, seasonName } = getTaipeiYearMonthLabel(prevKey);
+          gs.state.mode = 'online';
+          gs.state.taipeiDateKey = prevKey;
+          gs.state.seasonStartDate = `${prevKey.slice(0, 7)}-01`;
+          gs.state.seasonId = seasonId;
+          gs.state.seasonName = seasonName;
+          gs.state.pendingDayRollover = false;
+          gs.state.pendingTaiwanDateKey = null;
+          extra.seasonSummary = rec ? { ...rec, nextSeasonName: seasonName } : null;
+        } else {
+          throw makeHttpError(400, `未知操作類型：${type}`, 'unknown_action');
+        }
+
+        // 清理任何非當前進行中問答的孤立解答紀錄，防止 onlineSecrets 累積膨脹
+        const activeTurnId = gs.state.pendingTurn?.quizState ? gs.state.pendingTurn.turnId : null;
+        for (const key of Object.keys(activeQuizAnswers)) {
+          if (key !== activeTurnId) delete activeQuizAnswers[key];
+        }
+
+        const { activeQuizState, activeDateState } = extractActivePrivateStates(gs);
+        processedMap[viewerUid] = [actionId, ...uidProcessed].slice(0, PER_UID_ACTION_RING);
+        // 避免長期累積大量無關帳號 key
+        const procKeys = Object.keys(processedMap);
+        if (procKeys.length > 20) {
+          for (const k of procKeys) {
+            if (k !== accountMeta.liaoUid && k !== accountMeta.bingbingUid && k !== viewerUid) {
+              delete processedMap[k];
+            }
+          }
+        }
+
+        const nextRev = (match.revision || 0) + 1;
+        const nextMatch = buildPublicMatchDoc(gs, accountMeta, {
+          revision: nextRev,
+          taipeiDateKey: gs.state.taipeiDateKey || todayKey,
+          dateMemoriesCount: dateMemories.length,
+          updatedAt: nowIso
+        });
+        const nextPrivate = buildPrivateDoc(
+          accountMeta,
+          { dateMemories, customQuizMeta, activeQuizState, activeDateState },
+          nowIso
+        );
+        const nextSecrets = {
+          matchId: MATCH_ID,
+          customQuizAnswers,
+          activeQuizAnswers,
+          processedActionIds: processedMap,
+          accountMeta,
+          updatedAt: nowIso
+        };
+
+        // 僅在新增內容時攔截容量上限，確保遊戲操作與刪除清理永遠不被卡死
+        if (type === 'addCustomQuiz') {
+          if (
+            Buffer.byteLength(JSON.stringify(nextPrivate), 'utf8') > MAX_DOC_BYTES ||
+            Buffer.byteLength(JSON.stringify(nextSecrets), 'utf8') > MAX_DOC_BYTES
+          ) {
+            throw makeHttpError(400, '私人回憶與自訂題庫容量已接近上限，請先刪除舊題後再試。', 'storage_limit');
+          }
+        }
+
+        tx.set(matchRef, nextMatch);
+        tx.set(privateRef, nextPrivate);
+        tx.set(secretsRef, nextSecrets);
+
+        return { match: nextMatch, privateDoc: nextPrivate, accountMeta, viewerRole, viewerUid, idempotent: false, extra };
+      });
+
+      res.json(
+        formatResponse(out.match, out.privateDoc, out.accountMeta, out.viewerRole, out.viewerUid, {
+          idempotent: Boolean(out.idempotent),
+          ...(out.extra || {})
+        })
+      );
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // 僅開放前端靜態檔案，絕不暴露 server.js / package.json / firestore.rules / .firebaserc
+  const rawIndexHtml = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const onlineIndexHtml = rawIndexHtml.replace(
+    '</head>',
+    '  <script>window.__RICH4_ONLINE_BACKEND__ = true;</script>\n</head>'
+  );
+  app.use('/css', express.static(path.join(__dirname, 'css')));
+  app.use('/js', express.static(path.join(__dirname, 'js')));
+  app.use('/assets', express.static(path.join(__dirname, 'assets')));
+  app.get(['/', '/index.html'], (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.type('html').send(onlineIndexHtml);
+  });
+
+  return app;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  const { initializeApp, getApps } = await import('firebase-admin/app');
+  const { getAuth } = await import('firebase-admin/auth');
+  const { getFirestore } = await import('firebase-admin/firestore');
+
+  const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
+  const fbCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  const adminApp = getApps()[0] || initializeApp({ projectId: fbCfg.projectId });
+  const adminAuth = getAuth(adminApp);
+  const db = getFirestore(adminApp, fbCfg.firestoreDatabaseId);
+  db.settings({ ignoreUndefinedProperties: true });
+
+  const app = createApp({ db, adminAuth });
+  const port = Number(process.env.PORT || 8080);
+  const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+  app.listen(port, host, () => {
+    console.log(`Taiwan Rich4 listening on http://localhost:${port}`);
+  });
+}

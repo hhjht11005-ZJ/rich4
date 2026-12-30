@@ -1,0 +1,85 @@
+{
+  "entities": {
+    "OnlineMatch": {
+      "title": "Online Match Public State",
+      "description": "Spectator-safe authoritative board state synced in realtime. Contains zero email addresses, zero Auth UIDs, zero pending applicant info, zero private photos, zero date postcards/events, and zero quiz prompts/answers/facts.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Singleton match identifier (taiwan-main).", "maxLength": 80, "pattern": "^taiwan-main$" },
+        "version": { "type": "number", "description": "State schema version (2)." },
+        "mode": { "type": "string", "description": "Always online.", "maxLength": 16 },
+        "revision": { "type": "number", "description": "Monotonic server mutation sequence counter." },
+        "taipeiDateKey": { "type": "string", "description": "Active Taiwan date YYYY-MM-DD (UTC+8).", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "pendingDayRollover": { "type": "boolean", "description": "True when Taiwan midnight passed while a pendingTurn was still open." },
+        "pendingTaiwanDateKey": { "type": "string", "description": "Target YYYY-MM-DD awaiting pendingTurn completion.", "maxLength": 16 },
+        "seasonStartDate": { "type": "string", "description": "Current season start YYYY-MM-DD.", "maxLength": 16 },
+        "seasonId": { "type": "string", "description": "Season ID YYYY-MM.", "maxLength": 16 },
+        "seasonName": { "type": "string", "description": "Season display title.", "maxLength": 64 },
+        "day": { "type": "number", "description": "Day number inside current season." },
+        "priceIndexPos": { "type": "number", "description": "Price index ladder offset (0..3)." },
+        "currentPlayer": { "type": "number", "description": "Active turn player index (0 or 1)." },
+        "selectedDiceCount": { "type": "number", "description": "Selected dice count (1..3)." },
+        "lastDice": { "type": "array", "description": "Most recent server-rolled dice faces." },
+        "lastDiceSum": { "type": "number", "description": "Sum of most recent dice roll." },
+        "lastDiceActor": { "type": "number", "description": "Player index who rolled most recently, or null." },
+        "phase": { "type": "string", "description": "Turn phase (idle, moving, modal).", "maxLength": 16 },
+        "pendingTurn": { "type": "object", "description": "Allowlisted spectator-safe pending turn queue; date steps omit event/result and quizState contains only progress counters (no questions/photoUrl/lastFeedback)." },
+        "settings": { "type": "object", "description": "Shared safe display settings (reducedMotion)." },
+        "tiles": { "type": "array", "description": "36 sanitized board tiles (ownership, level, shareholding, grandId, demoQuizCount)." },
+        "grandBuildings": { "type": "object", "description": "Contiguous 2-3 tile grand landmarks." },
+        "players": { "type": "array", "description": "Two players (money, pos, rollsLeft, xp, level, items, stamps, counts)." },
+        "logs": { "type": "array", "description": "Recent 60 non-sensitive match logs (date logs redacted)." },
+        "account": { "type": "object", "description": "PII/UID-free claim statuses only: { liaoClaimed, liaoDisplayName, bingbingStatus, bingbingDisplayName }." },
+        "collection": { "type": "object", "description": "Public collection summaries (charactersMet, hallOfFame, bondPoints, dateMemoriesCount)." },
+        "stats": { "type": "object", "description": "Match aggregate counters ({ totalMoves, lastPassByEvent }); omits lastDateEvent." },
+        "updatedAt": { "type": "string", "description": "Server ISO timestamp.", "maxLength": 40 }
+      },
+      "required": ["matchId", "version", "mode", "revision", "taipeiDateKey", "day", "currentPlayer", "tiles", "players", "account"]
+    },
+    "OnlinePrivate": {
+      "title": "Online Match Couple Private Data",
+      "description": "Couple-only private memories, sanitized custom quiz metadata (zero answers), active quiz/date state, and pending Bingbing applicant display name. Readable strictly by claimed Liao and approved Bingbing UIDs.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Singleton match identifier (taiwan-main).", "maxLength": 80, "pattern": "^taiwan-main$" },
+        "liaoUid": { "type": "string", "description": "Claimed Firebase Auth UID for Liao.", "maxLength": 128 },
+        "bingbingUid": { "type": "string", "description": "Approved Firebase Auth UID for Bingbing (empty until approved).", "maxLength": 128 },
+        "bingbingPendingDisplayName": { "type": "string", "description": "Pending applicant display name visible only to Liao for approval.", "maxLength": 40 },
+        "dateMemories": { "type": "array", "description": "Private couple date postcards (up to 40 entries)." },
+        "customQuizMeta": { "type": "object", "description": "Per-tile custom photo quiz metadata without answer keys or explanations (capped at 20 per tile, 120 global)." },
+        "activeQuizState": { "type": "object", "description": "Current turn's quiz prompts, https photoUrl, and lastFeedback (no answer keys), or null." },
+        "activeDateState": { "type": "object", "description": "Current turn's same-tile date scenario event and resolved postcard result, or null." },
+        "updatedAt": { "type": "string", "description": "Server ISO timestamp.", "maxLength": 40 }
+      },
+      "required": ["matchId", "liaoUid", "bingbingUid", "dateMemories", "customQuizMeta"]
+    },
+    "OnlineSecrets": {
+      "title": "Online Match Server-Only Secrets",
+      "description": "Strictly server-only answers, active quiz answer keys, UID-scoped idempotency log, and account audit metadata including verified emails and rejection cooldowns. Never readable or writable by browsers.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Singleton match identifier.", "maxLength": 80, "pattern": "^taiwan-main$" },
+        "customQuizAnswers": { "type": "object", "description": "Map of tileId -> array of answer/fact entries for custom quizzes." },
+        "activeQuizAnswers": { "type": "object", "description": "Map of turnId -> ordered answer/fact keys for active quiz session." },
+        "processedActionIds": { "type": "object", "description": "Per-UID map of recent 40 actionId strings ({ [uid]: string[] }) for isolated idempotency." },
+        "accountMeta": { "type": "object", "description": "Server-only claim audit metadata (UIDs, display names, verified emails, pending applicant, rejectedUids cooldown map, updatedAt)." },
+        "updatedAt": { "type": "string", "description": "Server ISO timestamp.", "maxLength": 40 }
+      },
+      "required": ["matchId", "customQuizAnswers", "activeQuizAnswers", "processedActionIds", "accountMeta"]
+    }
+  },
+  "firestore": {
+    "/onlineMatches/taiwan-main": {
+      "schema": "OnlineMatch",
+      "description": "Singleton authoritative spectator-safe online match state. Server writes only; direct Firestore reads require verified Google Sign-In, while unauthenticated spectators poll the Express backend via GET /api/online/state."
+    },
+    "/onlinePrivate/taiwan-main": {
+      "schema": "OnlinePrivate",
+      "description": "Singleton couple-only private date memories, answer-free custom quiz metadata, and active quiz/date state. Server writes only; read restricted to liaoUid and approved bingbingUid."
+    },
+    "/onlineSecrets/taiwan-main": {
+      "schema": "OnlineSecrets",
+      "description": "Singleton server-only quiz answer keys, emails, and idempotency records. All client reads and writes denied."
+    }
+  }
+}

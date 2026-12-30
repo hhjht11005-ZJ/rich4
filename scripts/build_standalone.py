@@ -20,6 +20,7 @@ JS_ORDER = [
     "js/data/cardsData.js",
     "js/engine/audioFx.js",
     "js/engine/gameState.js",
+    "js/cloud/onlineClient.js",
     "js/render/boardRenderer.js",
     "js/render/uiController.js",
     "js/main.js",

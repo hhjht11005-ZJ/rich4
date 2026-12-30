@@ -60,10 +60,11 @@ function makeSeasonName(baseStr, offsetDays) {
 }
 
 export class GameState {
-  constructor() {
+  constructor(options = {}) {
     this.listeners = new Set();
+    this.persistLocal = options.persistLocal !== false;
     this.state = this.createInitialState();
-    this.load();
+    if (this.persistLocal) this.load();
   }
 
   createInitialState(preserveLifetime = null, nextStartDate = null) {
@@ -104,7 +105,7 @@ export class GameState {
 
     return {
       version: 2,
-      mode: 'local', // local | online (P1 階段將隔離線上狀態)
+      mode: 'local', // local | online
       seasonStartDate: startDate,
       seasonId,
       seasonName,
@@ -172,10 +173,67 @@ export class GameState {
   }
 
   save() {
+    if (!this.persistLocal || this.state?.mode === 'online') return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
     } catch (_) {
       // ignore quota / sandboxed storage errors
+    }
+  }
+
+  hydrate(nextState, { silent = false } = {}) {
+    if (!nextState || typeof nextState !== 'object') return;
+    const base = this.createInitialState();
+    const cloned = deepClone(nextState);
+    const freshTiles = deepClone(INITIAL_BOARD_TILES);
+    if (Array.isArray(cloned.tiles) && cloned.tiles.length === 36) {
+      for (let i = 0; i < 36; i++) {
+        const oldT = cloned.tiles[i];
+        if (oldT && oldT.id === freshTiles[i].id) {
+          freshTiles[i].owner = oldT.owner ?? null;
+          freshTiles[i].level = oldT.level || 0;
+          freshTiles[i].isFactory = !!oldT.isFactory;
+          freshTiles[i].grandId = oldT.grandId || null;
+          if (typeof oldT.demoQuizCount === 'number') freshTiles[i].demoQuizCount = oldT.demoQuizCount;
+          if (cloned.mode === 'online') {
+            delete freshTiles[i].quizzes;
+            delete freshTiles[i].photoQuizSlot;
+          }
+        }
+      }
+    }
+    this.state = {
+      ...base,
+      ...cloned,
+      tiles: freshTiles,
+      grandBuildings: cloned.grandBuildings && typeof cloned.grandBuildings === 'object' ? cloned.grandBuildings : {},
+      settings: { reducedMotion: false, ...(cloned.settings || {}) },
+      account: { ...base.account, ...(cloned.account || {}) },
+      collection: {
+        charactersMet: [],
+        hallOfFame: [],
+        ...(cloned.collection || {}),
+        dateMemories: Array.isArray(cloned.collection?.dateMemories) ? cloned.collection.dateMemories : [],
+        bondPoints: Number.isFinite(cloned.collection?.bondPoints) ? cloned.collection.bondPoints : 0
+      },
+      customQuizzes: cloned.customQuizzes && typeof cloned.customQuizzes === 'object' ? cloned.customQuizzes : {}
+    };
+    this.state.players.forEach((p, idx) => {
+      const cfg = PLAYERS_CONFIG[idx];
+      if (!cfg) return;
+      p.direction = cfg.direction;
+      p.directionLabel = cfg.directionLabel;
+      p.shortName = cfg.shortName;
+      p.name = p.name || cfg.name;
+      p.vehicle = cfg.vehicle;
+      p.vehicleLabel = cfg.vehicleLabel;
+      p.color = cfg.color;
+      p.laps = p.laps || 0;
+      p.stamps = Array.isArray(p.stamps) ? p.stamps : [];
+      p.items = { dice2: 0, dice3: 0, tollFree: 0, ...(p.items || {}) };
+    });
+    if (!silent) {
+      for (const fn of this.listeners) fn(this.state);
     }
   }
 
@@ -239,6 +297,11 @@ export class GameState {
   canActiveRoleAct() {
     const acc = this.state.account;
     if (acc.activeRole === 'guest') return false;
+    if (this.state.mode === 'online') {
+      if (!acc.liaoClaimed || acc.bingbingStatus !== 'approved') return false;
+      if (this.activePlayer.rollsLeft <= 0 && !this.state.pendingTurn) return false;
+      return acc.activeRole === this.activePlayer.roleKey;
+    }
     if (acc.localHotseat) return true;
     const expectedRole = this.activePlayer.roleKey;
     if (expectedRole === 'bingbing' && acc.bingbingStatus !== 'approved') return false;
@@ -318,6 +381,9 @@ export class GameState {
   }
 
   get currentDateString() {
+    if (this.state.mode === 'online' && this.state.taipeiDateKey) {
+      return this.state.taipeiDateKey.replace(/-/g, '/');
+    }
     return formatDateOffset(this.state.seasonStartDate || SEASON_CONFIG.startDate, this.state.day - 1);
   }
 
@@ -1344,10 +1410,143 @@ export class GameState {
   }
 
   /**
-   * 嚴格交替結算回合：雙方今日 3 次皆歸 0 時自動換日並發放工廠股利。
+   * 線上正式局專用：依台灣時間 (UTC+8) 換日結算股利與地標收益；跨月自動賽季重置並保留跨季永久資產。
+   */
+  rolloverTaiwanDay(newTaipeiDateKey) {
+    const prevKey = this.state.taipeiDateKey || newTaipeiDateKey;
+    const prevYM = prevKey.slice(0, 7);
+    const nextYM = newTaipeiDateKey.slice(0, 7);
+
+    this.state.day = (this.state.day || 1) + 1;
+    this.state.taipeiDateKey = newTaipeiDateKey;
+    this.state.pendingDayRollover = false;
+    this.state.pendingTaiwanDateKey = null;
+
+    this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
+    this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
+
+    const prevPriceIndex = this.priceIndex;
+    const dividends = [0, 0];
+    const factoryCounts = [0, 0];
+    for (let i = 0; i < 2; i++) {
+      const facCount = this.state.tiles.filter((t) => t.owner === i && t.isFactory).length;
+      factoryCounts[i] = facCount;
+      if (facCount > 0) {
+        let div = Math.round(facCount * FACTORY_CONFIG.dailyDividendBase * this.priceIndex);
+        if (this.state.players[i].level >= 5) div = Math.round(div * 1.2);
+        this.state.players[i].money += div;
+        dividends[i] = div;
+      }
+    }
+
+    const grandRevenue = [0, 0];
+    const grandCounts = [0, 0];
+    const museumItems = [[], []];
+    const itemLabels = { dice2: '雙骰卡', dice3: '三骰卡', tollFree: '免過路費卡' };
+    const itemPool = ['dice2', 'dice3', 'tollFree'];
+    for (const gb of Object.values(this.state.grandBuildings || {})) {
+      const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+      if (!cfg) continue;
+      const o = gb.owner;
+      grandCounts[o] += 1;
+      const rev = Math.round(cfg.dailyRevenueBase * gb.level * this.priceIndex);
+      if (rev > 0) {
+        this.state.players[o].money += rev;
+        grandRevenue[o] += rev;
+      }
+      if (gb.type === 'museum') {
+        const chance = cfg.museumItemChances[gb.level - 1] || 0;
+        if (Math.random() < chance) {
+          const picked = itemPool[Math.floor(Math.random() * itemPool.length)];
+          this.state.players[o].items[picked] = (this.state.players[o].items[picked] || 0) + 1;
+          museumItems[o].push(itemLabels[picked]);
+        }
+      }
+    }
+
+    if (this.state.day % 5 === 0) {
+      const delta = Math.random() < 0.65 ? 1 : -1;
+      this.state.priceIndexPos = Math.max(
+        0,
+        Math.min(SEASON_CONFIG.priceIndices.length - 1, this.state.priceIndexPos + delta)
+      );
+    }
+
+    const divNote =
+      dividends[0] || dividends[1]
+        ? `（觀光股利 廖+$${dividends[0]} / 冰+$${dividends[1]}）`
+        : '';
+    const grandNote =
+      grandRevenue[0] || grandRevenue[1]
+        ? `（地標收益 廖+$${grandRevenue[0]} / 冰+$${grandRevenue[1]}）`
+        : '';
+    this.addLog(
+      `台灣時間換日！${newTaipeiDateKey.replace(/-/g, '/')}（第 ${this.state.day} 天），雙人恢復 3/3 次擲骰！${divNote}${grandNote}`,
+      'gold'
+    );
+    this.state.currentPlayer = 0;
+    this.state.selectedDiceCount = 1;
+
+    let seasonSummary = null;
+    if (nextYM !== prevYM) {
+      seasonSummary = this.monthlySeasonReset({ bypassAuth: true, advanceToNextMonth: false });
+      const [ny, nm] = nextYM.split('-').map(Number);
+      this.state.mode = 'online';
+      this.state.taipeiDateKey = newTaipeiDateKey;
+      this.state.seasonStartDate = `${nextYM}-01`;
+      this.state.seasonId = nextYM;
+      this.state.seasonName = `${ny} 年 ${nm} 月賽季`;
+      this.state.pendingDayRollover = false;
+      this.state.pendingTaiwanDateKey = null;
+      if (seasonSummary) seasonSummary.nextSeasonName = this.state.seasonName;
+    }
+
+    return {
+      newDayTriggered: true,
+      day: this.state.day,
+      dateString: newTaipeiDateKey.replace(/-/g, '/'),
+      factoryCounts,
+      dividends,
+      grandCounts,
+      grandRevenue,
+      museumItems,
+      prevPriceIndex,
+      newPriceIndex: this.priceIndex,
+      seasonSummary
+    };
+  }
+
+  /**
+   * 嚴格交替結算回合：
+   * - 同機試玩：雙方今日 3 次皆歸 0 時自動換日並發放股利。
+   * - 線上正式局：不因 6 回合自動換日，改依台灣時間 00:00 換日（若跨日時尚有待決事件則在此補執行）。
    */
   endTurn() {
     const nextIdx = 1 - this.state.currentPlayer;
+    if (this.state.mode === 'online') {
+      if (this.state.pendingDayRollover && this.state.pendingTaiwanDateKey) {
+        const dayInfo = this.rolloverTaiwanDay(this.state.pendingTaiwanDateKey);
+        this.emit();
+        return dayInfo;
+      }
+      if (this.state.players[nextIdx].rollsLeft > 0) {
+        this.state.currentPlayer = nextIdx;
+      } else if (this.state.players[this.state.currentPlayer].rollsLeft <= 0) {
+        this.state.currentPlayer = nextIdx;
+      }
+      this.state.selectedDiceCount = 1;
+      this.emit();
+      return {
+        newDayTriggered: false,
+        dividends: [0, 0],
+        factoryCounts: [0, 0],
+        grandCounts: [0, 0],
+        grandRevenue: [0, 0],
+        museumItems: [[], []],
+        seasonSummary: null
+      };
+    }
+
     if (this.state.players[0].rollsLeft <= 0 && this.state.players[1].rollsLeft <= 0) {
       const dayInfo = this._rolloverDay();
       this.state.selectedDiceCount = 1;

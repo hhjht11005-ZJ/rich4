@@ -1,0 +1,83 @@
+rules_version = '2';
+
+// Assumed Data Model (Singleton Match ID: `taiwan-main`):
+//   All three top-level collections are written EXCLUSIVELY by the Express backend using
+//   the Firebase Admin SDK (server-authoritative transactions). All client writes are denied.
+//   Unauthenticated spectators read public board state via GET /api/online/state on the
+//   backend (15s polling), never directly from Firestore.
+//
+//   - Collection `onlineMatches/{matchId}` (only `matchId == 'taiwan-main'` allowed)
+//     Spectator-safe public state ONLY: zero email addresses, zero Auth UIDs, zero pending
+//     applicant details, zero private photos, zero date event/postcard text, and zero quiz
+//     questions/answers/facts/lastFeedback.
+//     Fields: matchId ('taiwan-main'), version (2), mode ('online'), revision (number),
+//             taipeiDateKey (YYYY-MM-DD), pendingDayRollover (bool), pendingTaiwanDateKey (string),
+//             seasonStartDate (string), seasonId (string), seasonName (string), day (number),
+//             priceIndexPos (number), currentPlayer (0|1), selectedDiceCount (1..3),
+//             lastDice (list), lastDiceSum (number), lastDiceActor (number|null),
+//             phase (string), pendingTurn (map|null, allowlist-projected; date omits event/result;
+//             quizState has only progress counters), settings (map), tiles (list, 36 sanitized),
+//             grandBuildings (map), players (list, 2 summaries), logs (list, max 60, date redacted),
+//             account ({ liaoClaimed, liaoDisplayName, bingbingStatus, bingbingDisplayName }),
+//             collection ({ charactersMet, hallOfFame, bondPoints, dateMemoriesCount }),
+//             stats ({ totalMoves, lastPassByEvent }), updatedAt (ISO string).
+//
+//   - Collection `onlinePrivate/{matchId}` (only `matchId == 'taiwan-main'` allowed)
+//     Couple-only private data readable strictly by claimed `liaoUid` or approved `bingbingUid`:
+//     Fields: matchId ('taiwan-main'), liaoUid (string), bingbingUid (string, '' until approved),
+//             bingbingPendingDisplayName (string, visible to Liao for approval),
+//             dateMemories (list, max 40 postcards), customQuizMeta (map, no answers, <=120 global),
+//             activeQuizState (map|null, prompts/https photoUrl/lastFeedback, no answers),
+//             activeDateState (map|null, active date event & resolved result), updatedAt (ISO).
+//
+//   - Collection `onlineSecrets/{matchId}`
+//     Server-only secrets (customQuizAnswers, activeQuizAnswers, UID-scoped processedActionIds,
+//     and accountMeta with verified emails & rejectedUids cooldowns). Client access fully denied.
+//
+// Access Matrix:
+//   - `onlineMatches/taiwan-main`:
+//       get:    verified Google Sign-In user (`sign_in_provider == 'google.com' && email_verified == true`)
+//       list:   denied
+//       create/update/delete: denied (server Admin SDK only)
+//   - `onlinePrivate/taiwan-main`:
+//       get:    verified Google Sign-In user matching non-empty `liaoUid` or approved `bingbingUid`
+//       list:   denied
+//       create/update/delete: denied (server Admin SDK only)
+//   - `onlineSecrets/{matchId}`:
+//       read/write: denied (server Admin SDK only)
+//   - `/{document=**}`:
+//       read/write: denied (default deny)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null
+        && request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com'
+        && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function isCoupleMember(data) {
+      return isAuthenticated()
+        && ((data.get('liaoUid', '') != '' && data.get('liaoUid', '') == request.auth.uid)
+          || (data.get('bingbingUid', '') != '' && data.get('bingbingUid', '') == request.auth.uid));
+    }
+
+    match /onlineMatches/{matchId} {
+      allow get: if matchId == 'taiwan-main' && isAuthenticated();
+      allow list, create, update, delete: if false;
+    }
+
+    match /onlinePrivate/{matchId} {
+      allow get: if matchId == 'taiwan-main' && resource != null && isCoupleMember(resource.data);
+      allow list, create, update, delete: if false;
+    }
+
+    match /onlineSecrets/{matchId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
