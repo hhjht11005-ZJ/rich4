@@ -14,6 +14,7 @@ import {
   PLAYERS_CONFIG,
   BUILDING_STAGES,
   FACTORY_CONFIG,
+  GRAND_BUILDINGS_CONFIG,
   LEVEL_THRESHOLDS,
   SEASON_CONFIG
 } from '../data/playersConfig.js';
@@ -65,6 +66,7 @@ export class GameState {
 
   createInitialState(preserveLifetime = null, nextStartDate = null) {
     const tiles = deepClone(INITIAL_BOARD_TILES);
+    tiles.forEach((t) => { t.grandId = null; });
     const startDate = nextStartDate || SEASON_CONFIG.startDate;
     const seasonId = makeSeasonId(startDate, 0);
     const seasonName = makeSeasonName(startDate, 0);
@@ -117,6 +119,7 @@ export class GameState {
         ? deepClone(preserveLifetime.settings)
         : { reducedMotion: false },
       tiles,
+      grandBuildings: {},
       players,
       logs: [
         {
@@ -187,6 +190,7 @@ export class GameState {
             freshTiles[i].owner = oldT.owner;
             freshTiles[i].level = oldT.level || 0;
             freshTiles[i].isFactory = !!oldT.isFactory;
+            freshTiles[i].grandId = oldT.grandId || null;
           }
         }
         // 補齊新增欄位而不覆蓋 phase 或 pendingTurn（P0 #2 重載續玩）
@@ -194,6 +198,7 @@ export class GameState {
           ...this.state,
           ...parsed,
           tiles: freshTiles,
+          grandBuildings: parsed.grandBuildings && typeof parsed.grandBuildings === 'object' ? parsed.grandBuildings : {},
           settings: { reducedMotion: false, ...(parsed.settings || {}) }
         };
         // 確保方向與最新規則一致
@@ -506,12 +511,14 @@ export class GameState {
     } else {
       const pay = this.payToll(toPos, actorIdx, false);
       const ownerName = this.state.players[landedTile.owner].name;
+      const gb = this.getGrandBuildingForTile(toPos);
       stepQueue.push({
         kind: 'tollPaid',
         tileId: toPos,
         pay,
         ownerName,
         stageName: BUILDING_STAGES[landedTile.level].name,
+        grandName: gb ? `${GRAND_BUILDINGS_CONFIG[gb.type].shortName} Lv${gb.level}` : null,
         hasFactory: landedTile.isFactory
       });
     }
@@ -594,12 +601,14 @@ export class GameState {
       else if (tile.owner === actorIdx) pt.stepQueue.unshift({ kind: 'ownLand', tileId: newPos, justBought: false });
       else {
         const pay = this.payToll(newPos, actorIdx, false);
+        const gb = this.getGrandBuildingForTile(newPos);
         pt.stepQueue.unshift({
           kind: 'tollPaid',
           tileId: newPos,
           pay,
           ownerName: this.state.players[tile.owner].name,
           stageName: BUILDING_STAGES[tile.level].name,
+          grandName: gb ? `${GRAND_BUILDINGS_CONFIG[gb.type].shortName} Lv${gb.level}` : null,
           hasFactory: tile.isFactory
         });
       }
@@ -697,8 +706,212 @@ export class GameState {
     ).length;
   }
 
+  // ── 連續地段與大型特殊建築（購物中心／台灣歷史博物館／夢幻遊樂園） ──
+  getGrandBuildingForTile(tileId) {
+    const tile = this.state.tiles[tileId];
+    if (!tile || !tile.grandId) return null;
+    return this.state.grandBuildings?.[tile.grandId] || null;
+  }
+
+  getContiguousUnmergedRun(tileId, ownerIdx) {
+    const tiles = this.state.tiles;
+    const t0 = tiles[tileId];
+    if (!t0 || t0.type !== 'land' || t0.owner !== ownerIdx || t0.grandId) return [];
+    let lo = tileId;
+    while (lo > 1) {
+      const prev = tiles[lo - 1];
+      if (!prev || prev.type !== 'land' || prev.owner !== ownerIdx || prev.grandId) break;
+      lo -= 1;
+    }
+    let hi = tileId;
+    while (hi < tiles.length - 1) {
+      const next = tiles[hi + 1];
+      if (!next || next.type !== 'land' || next.owner !== ownerIdx || next.grandId) break;
+      hi += 1;
+    }
+    const run = [];
+    for (let i = lo; i <= hi; i++) run.push(i);
+    return run;
+  }
+
+  getGrandBuildCost(type, tileIds) {
+    const cfg = GRAND_BUILDINGS_CONFIG[type];
+    if (!cfg || !Array.isArray(tileIds) || tileIds.length === 0) return 0;
+    const sumPrices = tileIds.reduce((s, id) => s + (this.state.tiles[id]?.price || 0), 0);
+    return Math.round((sumPrices * cfg.costRatio) / 50) * 50;
+  }
+
+  getGrandUpgradeCost(grandId) {
+    const gb = this.state.grandBuildings?.[grandId];
+    if (!gb) return 0;
+    const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+    if (!cfg || gb.level >= cfg.maxLevel) return 0;
+    const sumPrices = gb.tileIds.reduce((s, id) => s + (this.state.tiles[id]?.price || 0), 0);
+    return Math.round((sumPrices * cfg.upgradeRatio * (0.65 + gb.level * 0.35)) / 50) * 50;
+  }
+
+  getGrandExpandParkCost(prevGrand, newTripleTileIds) {
+    const fullParkCost = this.getGrandBuildCost('park', newTripleTileIds);
+    const prevCost = this.getGrandBuildCost(prevGrand.type, prevGrand.tileIds);
+    return Math.max(800, Math.round((fullParkCost - prevCost * 0.6) / 50) * 50);
+  }
+
+  getGrandBuildOptions(tileId, ownerIdx) {
+    const existingGrand = this.getGrandBuildingForTile(tileId);
+    const tiles = this.state.tiles;
+    const res = {
+      existingGrand,
+      canExpandToPark: false,
+      expandTileIds: null,
+      expandFromGrandId: null,
+      unmergedRun: [],
+      pairTileIds: null,
+      tripleTileIds: null,
+      costs: { mall: 0, museum: 0, park: 0, expandPark: 0 }
+    };
+
+    if (existingGrand) {
+      if (existingGrand.tileIds.length === 2) {
+        const minId = existingGrand.tileIds[0];
+        const maxId = existingGrand.tileIds[existingGrand.tileIds.length - 1];
+        const left = minId > 1 ? tiles[minId - 1] : null;
+        const right = maxId < tiles.length - 1 ? tiles[maxId + 1] : null;
+        if (left && left.type === 'land' && left.owner === ownerIdx && !left.grandId) {
+          res.canExpandToPark = true;
+          res.expandTileIds = [left.id, ...existingGrand.tileIds];
+          res.expandFromGrandId = existingGrand.id;
+        } else if (right && right.type === 'land' && right.owner === ownerIdx && !right.grandId) {
+          res.canExpandToPark = true;
+          res.expandTileIds = [...existingGrand.tileIds, right.id];
+          res.expandFromGrandId = existingGrand.id;
+        }
+        if (res.canExpandToPark) {
+          res.costs.expandPark = this.getGrandExpandParkCost(existingGrand, res.expandTileIds);
+        }
+      }
+      return res;
+    }
+
+    const run = this.getContiguousUnmergedRun(tileId, ownerIdx);
+    res.unmergedRun = run;
+    const idx = run.indexOf(tileId);
+    if (run.length >= 2) {
+      res.pairTileIds = idx + 1 < run.length ? [run[idx], run[idx + 1]] : [run[idx - 1], run[idx]];
+      res.costs.mall = this.getGrandBuildCost('mall', res.pairTileIds);
+      res.costs.museum = this.getGrandBuildCost('museum', res.pairTileIds);
+    }
+    if (run.length >= 3) {
+      if (idx > 0 && idx + 1 < run.length) res.tripleTileIds = [run[idx - 1], run[idx], run[idx + 1]];
+      else if (idx + 2 < run.length) res.tripleTileIds = [run[idx], run[idx + 1], run[idx + 2]];
+      else res.tripleTileIds = [run[idx - 2], run[idx - 1], run[idx]];
+      res.costs.park = this.getGrandBuildCost('park', res.tripleTileIds);
+    }
+
+    // 檢查相鄰是否已有 2 格大型建築可擴建為 3 格遊樂園
+    const adjLeft = tileId > 1 ? this.getGrandBuildingForTile(tileId - 1) : null;
+    const adjRight = tileId < tiles.length - 1 ? this.getGrandBuildingForTile(tileId + 1) : null;
+    const adjGb = [adjLeft, adjRight].find((g) => g && g.owner === ownerIdx && g.tileIds.length === 2);
+    if (adjGb) {
+      res.canExpandToPark = true;
+      res.expandTileIds = [...adjGb.tileIds, tileId].sort((a, b) => a - b);
+      res.expandFromGrandId = adjGb.id;
+      res.costs.expandPark = this.getGrandExpandParkCost(adjGb, res.expandTileIds);
+    }
+    return res;
+  }
+
+  buildGrandBuilding(type, tileIds, ownerIdx, { expandFromGrandId = null } = {}) {
+    if (!this.canMutateData()) return null;
+    const cfg = GRAND_BUILDINGS_CONFIG[type];
+    const p = this.state.players[ownerIdx];
+    if (!cfg || !p || !Array.isArray(tileIds)) return null;
+    const sorted = [...tileIds].sort((a, b) => a - b);
+    if (sorted.length !== cfg.requiredTiles) return null;
+    for (let i = 0; i < sorted.length; i++) {
+      if (i > 0 && sorted[i] !== sorted[i - 1] + 1) return null;
+      const t = this.state.tiles[sorted[i]];
+      if (!t || t.type !== 'land' || t.owner !== ownerIdx) return null;
+      if (t.grandId && t.grandId !== expandFromGrandId) return null;
+    }
+
+    let cost = this.getGrandBuildCost(type, sorted);
+    const oldGb = expandFromGrandId ? this.state.grandBuildings[expandFromGrandId] : null;
+    if (oldGb && type === 'park' && sorted.length === 3 && oldGb.owner === ownerIdx && oldGb.tileIds.length === 2) {
+      cost = this.getGrandExpandParkCost(oldGb, sorted);
+    }
+    if (p.money < cost) return null;
+
+    p.money -= cost;
+    if (oldGb) delete this.state.grandBuildings[expandFromGrandId];
+
+    const grandId = `gb_${sorted.join('_')}_${Date.now().toString(36)}`;
+    for (const id of sorted) {
+      this.state.tiles[id].grandId = grandId;
+    }
+    const gb = {
+      id: grandId,
+      type,
+      owner: ownerIdx,
+      level: 1,
+      tileIds: sorted
+    };
+    this.state.grandBuildings[grandId] = gb;
+
+    const xp = sorted.length >= 3 ? 120 : 80;
+    this.awardXp(ownerIdx, xp);
+    const names = sorted.map((id) => this.state.tiles[id].shortName).join('＋');
+    this.addLog(
+      `${p.name} 整合連續地段「${names}」，落成【${cfg.name}】（-$${cost.toLocaleString()}）！`,
+      'gold'
+    );
+    this.emit();
+    return gb;
+  }
+
+  upgradeGrandBuilding(grandId, ownerIdx) {
+    if (!this.canMutateData()) return null;
+    const gb = this.state.grandBuildings?.[grandId];
+    const p = this.state.players[ownerIdx];
+    if (!gb || !p || gb.owner !== ownerIdx) return null;
+    const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+    if (!cfg || gb.level >= cfg.maxLevel) return null;
+    const cost = this.getGrandUpgradeCost(grandId);
+    if (p.money < cost) return null;
+    p.money -= cost;
+    gb.level += 1;
+    this.awardXp(ownerIdx, 60);
+    const names = gb.tileIds.map((id) => this.state.tiles[id].shortName).join('＋');
+    this.addLog(
+      `${p.name} 將「${names}」的【${cfg.name}】升級為 Lv${gb.level}（-$${cost.toLocaleString()}）！`,
+      'build'
+    );
+    this.emit();
+    return gb;
+  }
+
+  claimParkFestivalBonus(grandId, playerIdx) {
+    if (!this.canMutateData()) return 0;
+    const gb = this.state.grandBuildings?.[grandId];
+    const p = this.state.players[playerIdx];
+    if (!gb || !p || gb.type !== 'park' || gb.owner !== playerIdx) return 0;
+    const bonus = GRAND_BUILDINGS_CONFIG.park.ownLandBonusBase * gb.level;
+    p.money += bonus;
+    this.awardXp(playerIdx, 45);
+    this.addLog(`${p.name} 回到自家【夢幻遊樂園 Lv${gb.level}】，領取開園慶典獎金 +$${bonus.toLocaleString()}！`, 'gold');
+    this.emit();
+    return bonus;
+  }
+
   getTollAmount(tile) {
     if (tile.type !== 'land' || tile.owner === null) return 0;
+    if (tile.grandId && this.state.grandBuildings?.[tile.grandId]) {
+      const gb = this.state.grandBuildings[tile.grandId];
+      const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+      const avgPrice = gb.tileIds.reduce((s, id) => s + (this.state.tiles[id]?.price || 0), 0) / gb.tileIds.length;
+      let toll = avgPrice * cfg.tollMults[gb.level - 1] * this.priceIndex;
+      if (tile.isFactory) toll *= FACTORY_CONFIG.tollBonusMult;
+      return Math.round(toll / 10) * 10;
+    }
     const stage = BUILDING_STAGES[tile.level] || BUILDING_STAGES[0];
     let toll = tile.price * stage.tollMult * this.priceIndex;
     if (this.getRegionOwnedCount(tile.owner, tile.region) >= 2) toll *= 1.2;
@@ -726,7 +939,7 @@ export class GameState {
     if (!this.canMutateData()) return false;
     const tile = this.state.tiles[tileId];
     const p = this.state.players[ownerIdx];
-    if (!tile || tile.owner !== ownerIdx || tile.level >= 5) return false;
+    if (!tile || tile.owner !== ownerIdx || tile.grandId || tile.level >= 5) return false;
     const cost = this.getLandUpgradeCost(tile);
     if (p.money < cost) return false;
     p.money -= cost;
@@ -812,7 +1025,7 @@ export class GameState {
       const itemLabel = ef.item === 'dice2' ? '雙骰卡' : ef.item === 'dice3' ? '三骰卡' : '免過路費卡';
       summary = `${p.name} 獲得 +$${ef.amount.toLocaleString()} 與「${itemLabel} ×${ef.count}」`;
     } else if (ef.type === 'freeUpgrade') {
-      const owned = this.state.tiles.filter((t) => t.owner === playerIdx && t.level < 5);
+      const owned = this.state.tiles.filter((t) => t.owner === playerIdx && !t.grandId && t.level < 5);
       if (owned.length > 0) {
         const pick = owned[Math.floor(Math.random() * owned.length)];
         pick.level += 1;
@@ -881,6 +1094,11 @@ export class GameState {
       let mult = 1.0;
       if (p.level >= 4) mult = 1.2;
       else if (p.level >= 2) mult = 1.1;
+      const gb = this.getGrandBuildingForTile(tileId);
+      if (gb) {
+        const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+        if (cfg?.quizBonusMult > 1) mult *= cfg.quizBonusMult;
+      }
       const finalAmt = Math.round(reward * mult);
       p.money += finalAmt;
       p.quizAnswered += 1;
@@ -903,7 +1121,7 @@ export class GameState {
     this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
     this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
 
-    // 計算觀光工廠股利明細
+    // 計算觀光工廠股利明細（與既有 P0#1 結算完全相容）
     const prevPriceIndex = this.priceIndex;
     const dividends = [0, 0];
     const factoryCounts = [0, 0];
@@ -915,6 +1133,32 @@ export class GameState {
         if (this.state.players[i].level >= 5) div = Math.round(div * 1.2);
         this.state.players[i].money += div;
         dividends[i] = div;
+      }
+    }
+
+    // 計算大型特殊建築每日營運收益與博物館研發道具
+    const grandRevenue = [0, 0];
+    const grandCounts = [0, 0];
+    const museumItems = [[], []];
+    const itemLabels = { dice2: '雙骰卡', dice3: '三骰卡', tollFree: '免過路費卡' };
+    const itemPool = ['dice2', 'dice3', 'tollFree'];
+    for (const gb of Object.values(this.state.grandBuildings || {})) {
+      const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+      if (!cfg) continue;
+      const o = gb.owner;
+      grandCounts[o] += 1;
+      const rev = Math.round(cfg.dailyRevenueBase * gb.level * this.priceIndex);
+      if (rev > 0) {
+        this.state.players[o].money += rev;
+        grandRevenue[o] += rev;
+      }
+      if (gb.type === 'museum') {
+        const chance = cfg.museumItemChances[gb.level - 1] || 0;
+        if (Math.random() < chance) {
+          const picked = itemPool[Math.floor(Math.random() * itemPool.length)];
+          this.state.players[o].items[picked] = (this.state.players[o].items[picked] || 0) + 1;
+          museumItems[o].push(itemLabels[picked]);
+        }
       }
     }
 
@@ -931,8 +1175,12 @@ export class GameState {
       dividends[0] || dividends[1]
         ? `（工廠股利 廖+$${dividends[0]} / 冰+$${dividends[1]}）`
         : '';
+    const grandNote =
+      grandRevenue[0] || grandRevenue[1]
+        ? `（地標收益 廖+$${grandRevenue[0]} / 冰+$${grandRevenue[1]}）`
+        : '';
     this.addLog(
-      `換日！第 ${this.state.day} 天（${this.currentDateString}），雙人恢復 3/3 次擲骰！${divNote}`,
+      `換日！第 ${this.state.day} 天（${this.currentDateString}），雙人恢復 3/3 次擲骰！${divNote}${grandNote}`,
       'gold'
     );
     this.state.currentPlayer = 0;
@@ -949,6 +1197,9 @@ export class GameState {
       dateString: this.currentDateString,
       factoryCounts,
       dividends,
+      grandCounts,
+      grandRevenue,
+      museumItems,
       prevPriceIndex,
       newPriceIndex: this.priceIndex,
       seasonSummary
@@ -980,7 +1231,15 @@ export class GameState {
     this.state.currentPlayer = nextIdx;
     this.state.selectedDiceCount = 1;
     this.emit();
-    return { newDayTriggered: false, dividends: [0, 0], factoryCounts: [0, 0], seasonSummary: null };
+    return {
+      newDayTriggered: false,
+      dividends: [0, 0],
+      factoryCounts: [0, 0],
+      grandCounts: [0, 0],
+      grandRevenue: [0, 0],
+      museumItems: [[], []],
+      seasonSummary: null
+    };
   }
 
   getNetWorth(playerIdx) {
@@ -989,10 +1248,22 @@ export class GameState {
     for (const t of this.state.tiles) {
       if (t.owner === playerIdx) {
         total += t.price;
-        for (let lv = 1; lv <= t.level; lv++) {
-          total += Math.round(t.price * BUILDING_STAGES[lv].costRatio);
+        if (!t.grandId) {
+          for (let lv = 1; lv <= t.level; lv++) {
+            total += Math.round(t.price * BUILDING_STAGES[lv].costRatio);
+          }
         }
         if (t.isFactory) total += this.getFactoryCost(t);
+      }
+    }
+    for (const gb of Object.values(this.state.grandBuildings || {})) {
+      if (gb.owner !== playerIdx) continue;
+      const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+      if (!cfg) continue;
+      const sumPrices = gb.tileIds.reduce((s, id) => s + (this.state.tiles[id]?.price || 0), 0);
+      total += Math.round((sumPrices * cfg.costRatio) / 50) * 50;
+      for (let lv = 2; lv <= gb.level; lv++) {
+        total += Math.round((sumPrices * cfg.upgradeRatio * (0.65 + (lv - 1) * 0.35)) / 50) * 50;
       }
     }
     return total;

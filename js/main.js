@@ -16,6 +16,12 @@ const DEFAULT_ASSET_SRCS = {
     'assets/buildings/b4.png',
     'assets/buildings/b5.png'
   ],
+  specialBuildings: {
+    factory: 'assets/buildings/factory.png',
+    mall: 'assets/buildings/mall.png',
+    museum: 'assets/buildings/museum.png',
+    park: 'assets/buildings/park.png'
+  },
   characters: {
     tudigong: 'assets/characters/tudigong.png',
     caishen: 'assets/characters/caishen.png',
@@ -52,9 +58,10 @@ async function boot() {
 
   if (loadingText) loadingText.textContent = '正在載入台灣地圖與立體素材…';
 
-  const [mapImg, bImgs, cEntries, vEntries] = await Promise.all([
+  const [mapImg, bImgs, sbEntries, cEntries, vEntries] = await Promise.all([
     loadImage(srcs.map),
     Promise.all(srcs.buildings.map(loadImage)),
+    Promise.all(Object.entries(srcs.specialBuildings).map(async ([k, s]) => [k, await loadImage(s)])),
     Promise.all(Object.entries(srcs.characters).map(async ([k, s]) => [k, await loadImage(s)])),
     Promise.all(Object.entries(srcs.vehicles).map(async ([k, s]) => [k, await loadImage(s)]))
   ]);
@@ -62,6 +69,7 @@ async function boot() {
   const loadedAssets = {
     map: mapImg,
     buildings: bImgs,
+    specialBuildings: Object.fromEntries(sbEntries),
     characters: Object.fromEntries(cEntries),
     vehicles: Object.fromEntries(vEntries)
   };

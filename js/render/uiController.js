@@ -11,7 +11,7 @@
  *              「減少動畫」切換、清楚顯示當前視角（「全觀中」／「跟隨中」）與「今日 3/3」、
  *              換回合清空舊骰面、固定分頁列不隨內文捲走。
  */
-import { BUILDING_STAGES, FACTORY_CONFIG, PLAYERS_CONFIG, SEASON_CONFIG } from '../data/playersConfig.js';
+import { BUILDING_STAGES, FACTORY_CONFIG, GRAND_BUILDINGS_CONFIG, PLAYERS_CONFIG, SEASON_CONFIG } from '../data/playersConfig.js';
 import { CHARACTER_PROFILES } from '../data/cardsData.js';
 import { audioFx } from '../engine/audioFx.js';
 
@@ -515,6 +515,20 @@ export class UIController {
         return;
       }
 
+      const grandCtx = this.game.getGrandBuildOptions(tile.id, actorIdx);
+      // 停在自家夢幻遊樂園時自動領取開園慶典獎金（每次停留限領 1 次）
+      if (!step.justBought && grandCtx.existingGrand?.type === 'park' && !step.parkBonusClaimed) {
+        const bonus = this.game.claimParkFestivalBonus(grandCtx.existingGrand.id, actorIdx);
+        if (bonus > 0) {
+          step.parkBonusClaimed = true;
+          this.game.updateCurrentPendingStep({ parkBonusClaimed: true });
+          audioFx.playCash();
+          this.renderer.spawnFloatingText(tile.hx, tile.hy, `慶典 +$${bonus}`, '#FFD43B');
+          this.renderer.spawnSparkles(tile.hx, tile.hy, '#FFD43B', 16);
+          this.showToast(`自家夢幻遊樂園慶典！領取獎金 +$${bonus.toLocaleString()} 與 +45 XP`);
+        }
+      }
+
       const action = await this.showBuildUpgradeDialog(tile, actor, step.justBought);
       if (action === 'upgrade') {
         if (this.game.upgradeLand(tile.id, actorIdx)) {
@@ -534,6 +548,63 @@ export class UIController {
           this.showToast(`「${tile.name}」觀光工廠落成！每日結算發股利。`);
         } else {
           this.showToast('現金不足或已蓋觀光工廠！');
+        }
+      } else if (action === 'grand') {
+        const picked = await this.showGrandBuildPickerDialog(tile, actor, grandCtx);
+        if (picked === 'back') return; // 返回自家地產選單不結束回合
+        let gb = null;
+        if (picked === 'mall' && grandCtx.pairTileIds) {
+          gb = this.game.buildGrandBuilding('mall', grandCtx.pairTileIds, actorIdx);
+        } else if (picked === 'museum' && grandCtx.pairTileIds) {
+          gb = this.game.buildGrandBuilding('museum', grandCtx.pairTileIds, actorIdx);
+        } else if (picked === 'park' && grandCtx.tripleTileIds) {
+          gb = this.game.buildGrandBuilding('park', grandCtx.tripleTileIds, actorIdx);
+        } else if (picked === 'expand_park' && grandCtx.expandTileIds) {
+          gb = this.game.buildGrandBuilding('park', grandCtx.expandTileIds, actorIdx, {
+            expandFromGrandId: grandCtx.expandFromGrandId
+          });
+        }
+        if (gb) {
+          const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+          const cx = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gb.tileIds.length;
+          const cy = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gb.tileIds.length;
+          audioFx.playDate();
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(gb.id);
+          this.renderer.spawnFloatingText(cx, cy, `${cfg.shortName}落成！`, '#FFD43B');
+          this.renderer.spawnSparkles(cx, cy, '#FFD43B', 22);
+          this.showToast(`整合連續地段完成！【${cfg.name}】盛大開幕！`);
+        } else {
+          this.showToast('條件或現金不足，無法興建大型建築！');
+          return;
+        }
+      } else if (action === 'upgradeGrand' && grandCtx.existingGrand) {
+        const gb = this.game.upgradeGrandBuilding(grandCtx.existingGrand.id, actorIdx);
+        if (gb) {
+          const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+          const cx = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gb.tileIds.length;
+          const cy = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gb.tileIds.length;
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(gb.id);
+          this.renderer.spawnFloatingText(cx, cy, `Lv${gb.level}!`, '#FFD43B');
+          this.renderer.spawnSparkles(cx, cy, '#FFD43B', 18);
+          this.showToast(`【${cfg.name}】已升級為 Lv${gb.level}！`);
+        }
+      } else if (action === 'expandPark' && grandCtx.canExpandToPark) {
+        const gb = this.game.buildGrandBuilding('park', grandCtx.expandTileIds, actorIdx, {
+          expandFromGrandId: grandCtx.expandFromGrandId
+        });
+        if (gb) {
+          const cx = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gb.tileIds.length;
+          const cy = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gb.tileIds.length;
+          audioFx.playDate();
+          audioFx.playBuild();
+          this.renderer.triggerBuildPop(gb.id);
+          this.renderer.spawnFloatingText(cx, cy, '遊樂園開幕！', '#FFD43B');
+          this.renderer.spawnSparkles(cx, cy, '#FFD43B', 24);
+          this.showToast('已擴建為 3 連地段終極地標【夢幻遊樂園】！');
+        } else {
+          this.showToast('現金不足，無法擴建夢幻遊樂園！');
         }
       } else if (action === 'quiz') {
         await this.runTileQuizFlow(tile, actorIdx, false);
@@ -563,13 +634,14 @@ export class UIController {
       } else {
         audioFx.playQuarrel();
         this.renderer.spawnFloatingText(tile.x, tile.y, `-$${step.pay.paid}`, '#FF6B6B');
+        const venue = step.grandName ? `大型地標「${step.grandName}」` : `「${step.stageName}${step.hasFactory ? ' + 觀光工廠' : ''}」`;
         const goQuiz = await this.showConfirmDialog({
           title: `過路費・${tile.name}`,
           sprite: this.assetSrcs.characters.villain,
           badge: `${step.ownerName}的地`,
           badgeClass: 'badge-red',
           body: `
-            <p>停在 <strong>${step.ownerName}</strong> 的「${step.stageName}${step.hasFactory ? ' + 觀光工廠' : ''}」，已支付過路費 <strong>$${step.pay.paid.toLocaleString()}</strong>（物價 ×${this.game.priceIndex.toFixed(1)}）。</p>
+            <p>停在 <strong>${step.ownerName}</strong> 的${venue}，已支付過路費 <strong>$${step.pay.paid.toLocaleString()}</strong>（物價 ×${this.game.priceIndex.toFixed(1)}）。</p>
             <p class="sub-hint">要不要順便挑戰景點問答賺回旅費？</p>
           `,
           yesText: '挑戰答題',
@@ -714,6 +786,49 @@ export class UIController {
   }
 
   showBuildUpgradeDialog(tile, actor, justBought) {
+    const grandCtx = this.game.getGrandBuildOptions(tile.id, actor.id);
+    if (grandCtx.existingGrand) {
+      const gb = grandCtx.existingGrand;
+      const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+      const names = gb.tileIds.map((id) => this.game.state.tiles[id].shortName).join('＋');
+      const upCost = this.game.getGrandUpgradeCost(gb.id);
+      const canUp = gb.level < cfg.maxLevel && actor.money >= upCost;
+      const canExpand = grandCtx.canExpandToPark && actor.money >= grandCtx.costs.expandPark;
+      const expandNames = grandCtx.expandTileIds
+        ? grandCtx.expandTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋')
+        : '';
+
+      return this.showModal({
+        dismissable: false,
+        html: `
+          <div class="wood-header">
+            <span class="modal-badge badge-gold">大型地標</span>
+            <h3>${cfg.name}（Lv${gb.level}/${cfg.maxLevel}）</h3>
+          </div>
+          <div class="wood-body dialog-with-art">
+            <img class="modal-building" src="${this.assetSrcs.specialBuildings[gb.type]}" alt="${cfg.name}" />
+            <div class="dialog-copy">
+              <div class="meta-line">整合景點：<strong>${names}</strong></div>
+              <div class="meta-line">目前過路費：<strong class="gold-num">$${this.game.getTollAmount(tile).toLocaleString()}</strong></div>
+              <p class="sub-hint">${cfg.desc}</p>
+              ${gb.level < cfg.maxLevel
+                ? `<div class="meta-line">升級至 Lv${gb.level + 1}：<strong>$${upCost.toLocaleString()}</strong></div>`
+                : `<div class="meta-line">已達最高 <strong>Lv${cfg.maxLevel}</strong>！</div>`}
+              ${grandCtx.canExpandToPark
+                ? `<div class="grand-banner">✨ 相鄰地段可擴建為 3 連【夢幻遊樂園】（${expandNames}，需 $${grandCtx.costs.expandPark.toLocaleString()}）！</div>`
+                : ''}
+            </div>
+          </div>
+          <div class="wood-actions">
+            ${gb.level < cfg.maxLevel ? `<button class="btn-yes" data-val="upgradeGrand" ${canUp ? '' : 'disabled'}>升級 Lv${gb.level + 1}</button>` : ''}
+            ${grandCtx.canExpandToPark ? `<button class="btn-sub" data-val="expandPark" ${canExpand ? '' : 'disabled'}>擴建遊樂園</button>` : ''}
+            ${!justBought ? `<button class="btn-sub" data-val="quiz">景點答題</button>` : ''}
+            <button class="btn-no" data-val="skip">先不用</button>
+          </div>
+        `
+      });
+    }
+
     const nextLv = tile.level + 1;
     const nextStage = BUILDING_STAGES[nextLv];
     const upCost = this.game.getLandUpgradeCost(tile);
@@ -721,6 +836,23 @@ export class UIController {
     const previewIdx = Math.min(4, Math.max(0, nextLv - 1));
     const canUp = tile.level < 5 && actor.money >= upCost;
     const canFac = !tile.isFactory && actor.money >= facCost;
+    const canGrand = Boolean(grandCtx.pairTileIds || grandCtx.tripleTileIds || grandCtx.canExpandToPark);
+    const previewSrc =
+      tile.level === 0 && tile.isFactory
+        ? this.assetSrcs.specialBuildings.factory
+        : this.assetSrcs.buildings[previewIdx];
+
+    let grandHintHtml = '';
+    if (grandCtx.tripleTileIds) {
+      const names = grandCtx.tripleTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋');
+      grandHintHtml = `<div class="grand-banner">✨ 已持有連續 ${grandCtx.unmergedRun.length} 格地段！可整合「${names}」興建<strong>購物中心／博物館／夢幻遊樂園</strong>！</div>`;
+    } else if (grandCtx.canExpandToPark) {
+      const names = grandCtx.expandTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋');
+      grandHintHtml = `<div class="grand-banner">✨ 可與相鄰大型建築合併為 3 連<strong>夢幻遊樂園</strong>（${names}）！</div>`;
+    } else if (grandCtx.pairTileIds) {
+      const names = grandCtx.pairTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋');
+      grandHintHtml = `<div class="grand-banner">✨ 已持有連續 2 格地段！可整合「${names}」興建<strong>購物中心／歷史博物館</strong>！</div>`;
+    }
 
     return this.showModal({
       dismissable: false,
@@ -730,18 +862,20 @@ export class UIController {
           <h3>${tile.name}（Lv${tile.level} ${BUILDING_STAGES[tile.level].name}）</h3>
         </div>
         <div class="wood-body dialog-with-art">
-          <img class="modal-building" src="${this.assetSrcs.buildings[previewIdx]}" alt="建築升級預覽" />
+          <img class="modal-building" src="${previewSrc}" alt="建築預覽" />
           <div class="dialog-copy">
             ${tile.level < 5
               ? `<div class="meta-line">升級目標：<strong>Lv${nextLv} ${nextStage.name}</strong>（$${upCost.toLocaleString()}）</div>`
               : `<div class="meta-line">已達最高 <strong>Lv5 黃金摩天大樓</strong>！</div>`}
             <div class="meta-line">目前過路費：$${this.game.getTollAmount(tile).toLocaleString()}${tile.isFactory ? '（含觀光工廠）' : ''}</div>
             ${!tile.isFactory ? `<p class="sub-hint">也可直接加蓋「觀光工廠」（$${facCost.toLocaleString()}），每日結算發股利！</p>` : ''}
+            ${grandHintHtml}
           </div>
         </div>
         <div class="wood-actions">
           ${tile.level < 5 ? `<button class="btn-yes" data-val="upgrade" ${canUp ? '' : 'disabled'}>升級 Lv${nextLv}</button>` : ''}
           ${!tile.isFactory ? `<button class="btn-sub" data-val="factory" ${canFac ? '' : 'disabled'}>蓋工廠</button>` : ''}
+          ${canGrand ? `<button class="btn-grand" data-val="grand">蓋大型建築</button>` : ''}
           ${!justBought ? `<button class="btn-sub" data-val="quiz">景點答題</button>` : ''}
           <button class="btn-no" data-val="skip">先不用</button>
         </div>
@@ -749,7 +883,96 @@ export class UIController {
     });
   }
 
+  showGrandBuildPickerDialog(tile, actor, grandCtx) {
+    const pairNames = grandCtx.pairTileIds
+      ? grandCtx.pairTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋')
+      : '';
+    const tripleIds = grandCtx.tripleTileIds || grandCtx.expandTileIds;
+    const tripleNames = tripleIds
+      ? tripleIds.map((id) => this.game.state.tiles[id].shortName).join('＋')
+      : '';
+    const isExpand = !grandCtx.tripleTileIds && grandCtx.canExpandToPark;
+    const parkCost = isExpand ? grandCtx.costs.expandPark : grandCtx.costs.park;
+
+    const cards = [
+      {
+        val: 'mall',
+        type: 'mall',
+        reqLabel: '連續 2 格',
+        enabled: Boolean(grandCtx.pairTileIds) && actor.money >= grandCtx.costs.mall,
+        reason: !grandCtx.pairTileIds
+          ? '需連續 2 格未合併地段'
+          : actor.money < grandCtx.costs.mall
+            ? '現金不足'
+            : `整合：${pairNames}`,
+        cost: grandCtx.costs.mall
+      },
+      {
+        val: 'museum',
+        type: 'museum',
+        reqLabel: '連續 2 格',
+        enabled: Boolean(grandCtx.pairTileIds) && actor.money >= grandCtx.costs.museum,
+        reason: !grandCtx.pairTileIds
+          ? '需連續 2 格未合併地段'
+          : actor.money < grandCtx.costs.museum
+            ? '現金不足'
+            : `整合：${pairNames}`,
+        cost: grandCtx.costs.museum
+      },
+      {
+        val: isExpand ? 'expand_park' : 'park',
+        type: 'park',
+        reqLabel: isExpand ? '擴建 3 格' : '連續 3 格',
+        enabled: Boolean(tripleIds) && actor.money >= parkCost,
+        reason: !tripleIds
+          ? '需連續 3 格地段'
+          : actor.money < parkCost
+            ? '現金不足'
+            : `${isExpand ? '擴建' : '整合'}：${tripleNames}`,
+        cost: parkCost
+      }
+    ];
+
+    return this.showModal({
+      dismissable: false,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-gold">大型地標</span>
+          <h3>興建特殊大型建築（現金 $${actor.money.toLocaleString()}）</h3>
+        </div>
+        <div class="wood-body">
+          <div class="grand-picker-list">
+            ${cards.map((c) => {
+              const cfg = GRAND_BUILDINGS_CONFIG[c.type];
+              return `
+                <button class="grand-card" data-val="${c.val}" type="button" ${c.enabled ? '' : 'disabled'}>
+                  <img src="${this.assetSrcs.specialBuildings[c.type]}" alt="${cfg.name}" />
+                  <div class="grand-card-info">
+                    <div class="grand-card-head">
+                      <strong>${cfg.name}</strong>
+                      <span class="grand-req-tag">${c.reqLabel}</span>
+                    </div>
+                    <p>${cfg.desc}</p>
+                    <div class="grand-card-meta">
+                      <span>${c.reason}</span>
+                      ${c.cost > 0 ? `<strong class="gold-num">$${c.cost.toLocaleString()}</strong>` : ''}
+                    </div>
+                  </div>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="wood-actions">
+          <button class="btn-no" data-val="back">返回</button>
+        </div>
+      `
+    });
+  }
+
   showNewDayModal(info) {
+    const hasGrand = info.grandCounts && (info.grandCounts[0] > 0 || info.grandCounts[1] > 0);
+    const m0 = info.museumItems?.[0]?.length ? `（博物館研發：${info.museumItems[0].join('、')}）` : '';
+    const m1 = info.museumItems?.[1]?.length ? `（博物館研發：${info.museumItems[1].join('、')}）` : '';
     return this.showInfoDialog({
       title: `換日！第 ${info.day} 天（${info.dateString}）`,
       sprite: this.assetSrcs.characters.tudigong,
@@ -761,6 +984,13 @@ export class UIController {
           廖老師：${info.factoryCounts[0]} 座工廠，股利 +$${info.dividends[0].toLocaleString()}<br/>
           冰冰：${info.factoryCounts[1]} 座工廠，股利 +$${info.dividends[1].toLocaleString()}
         </div>
+        ${hasGrand ? `
+          <div class="effect-pill" style="margin-top:6px">
+            大型地標收益：<br/>
+            廖老師 ${info.grandCounts[0]} 座 +$${(info.grandRevenue?.[0] || 0).toLocaleString()} ${m0}<br/>
+            冰冰 ${info.grandCounts[1]} 座 +$${(info.grandRevenue?.[1] || 0).toLocaleString()} ${m1}
+          </div>
+        ` : ''}
         <p class="sub-hint">${SEASON_CONFIG.localDayPolicy}｜${SEASON_CONFIG.onlineDayPolicy}</p>
       `,
       yesText: '開始新一天'
@@ -797,10 +1027,16 @@ export class UIController {
     const owner = tile.owner !== null ? this.game.state.players[tile.owner] : null;
     const region = this.game.getRegionMeta(tile.region);
     const isGuest = this.game.isGuestView();
+    const gb = this.game.getGrandBuildingForTile(tile.id);
+    const gbCfg = gb ? GRAND_BUILDINGS_CONFIG[gb.type] : null;
 
     let artHtml;
-    if (tile.type === 'land' && tile.level === 0 && !tile.isFactory) {
+    if (gb) {
+      artHtml = `<img class="modal-building" src="${this.assetSrcs.specialBuildings[gb.type]}" alt="${gbCfg.name}" />`;
+    } else if (tile.type === 'land' && tile.level === 0 && !tile.isFactory) {
       artHtml = this.renderEmptyPlotArt();
+    } else if (tile.type === 'land' && tile.level === 0 && tile.isFactory) {
+      artHtml = `<img class="modal-building" src="${this.assetSrcs.specialBuildings.factory}" alt="觀光工廠" />`;
     } else if (tile.type === 'land') {
       const idx = Math.max(0, Math.min(4, (tile.level || 1) - 1));
       artHtml = `<img class="modal-building" src="${this.assetSrcs.buildings[idx]}" alt="${tile.name}" />`;
@@ -809,12 +1045,16 @@ export class UIController {
       artHtml = `<img class="modal-char" src="${this.assetSrcs.characters[cKey]}" alt="${tile.name}" />`;
     }
 
+    const badgeText = tile.type === 'land'
+      ? (owner ? (gbCfg ? `${owner.name}・${gbCfg.shortName}` : owner.name) : 'ON SALE')
+      : region.name;
+
     this.showModal({
       dismissable: true,
       html: `
         <div class="wood-header">
           <span class="modal-badge ${tile.type === 'land' && !owner ? 'badge-red' : 'badge-gold'}">
-            ${tile.type === 'land' ? (owner ? owner.name : 'ON SALE') : region.name}
+            ${badgeText}
           </span>
           <h3>#${tile.id} ${tile.name}</h3>
         </div>
@@ -822,9 +1062,16 @@ export class UIController {
           ${artHtml}
           <div class="dialog-copy">
             <p>${tile.desc}</p>
+            ${gb && gbCfg ? `
+              <div class="grand-banner">
+                <strong>${gbCfg.name}（Lv${gb.level}/${gbCfg.maxLevel}）</strong><br/>
+                整合：${gb.tileIds.map((id) => this.game.state.tiles[id].shortName).join('＋')}<br/>
+                <small>${gbCfg.desc}</small>
+              </div>
+            ` : ''}
             ${tile.type === 'land' ? `
-              <div class="meta-line">地價：$${tile.price.toLocaleString()} · 目前：Lv${tile.level} ${BUILDING_STAGES[tile.level].name}${tile.isFactory ? ' + 觀光工廠' : ''}</div>
-              <div class="meta-line">過路費：$${this.game.getTollAmount(tile).toLocaleString()}（${region.bonusText}）</div>
+              <div class="meta-line">地價：$${tile.price.toLocaleString()} · 目前：${gbCfg ? `${gbCfg.shortName} Lv${gb.level}` : `Lv${tile.level} ${BUILDING_STAGES[tile.level].name}`}${tile.isFactory ? ' + 觀光工廠' : ''}</div>
+              <div class="meta-line">過路費：$${this.game.getTollAmount(tile).toLocaleString()}（${gbCfg ? '大型地標加乘' : region.bonusText}）</div>
             ` : ''}
             ${tile.photoQuizSlot && !isGuest ? `
               <div class="private-slot">
@@ -881,11 +1128,13 @@ export class UIController {
       listEl.innerHTML = tiles.length
         ? tiles.map((t) => {
             const owner = t.owner !== null ? this.game.state.players[t.owner] : null;
+            const gb = this.game.getGrandBuildingForTile(t.id);
+            const gbCfg = gb ? GRAND_BUILDINGS_CONFIG[gb.type] : null;
             const tagCls = t.type !== 'land' ? 'sp' : owner ? (t.owner === 0 ? 'p0' : 'p1') : 'sale';
             const tagTxt = t.type !== 'land'
               ? (t.type === 'start' ? '起點' : t.type === 'chance' ? '機會' : '新聞')
               : owner
-                ? `${owner.shortName} Lv${t.level}${t.isFactory ? '廠' : ''}`
+                ? (gbCfg ? `${owner.shortName} ${gbCfg.shortName}L${gb.level}` : `${owner.shortName} Lv${t.level}${t.isFactory ? '廠' : ''}`)
                 : 'ON SALE';
             const meta = t.type === 'land'
               ? (owner ? `過路費 $${this.game.getTollAmount(t)}` : `地價 $${t.price.toLocaleString()}`)
@@ -1122,7 +1371,7 @@ export class UIController {
         <div class="tab-bar">
           <button class="tab-btn active" data-tab="chars">五角色圖鑑</button>
           <button class="tab-btn" data-tab="stamps">景點(${stampsAll.size}/${landTiles.length})</button>
-          <button class="tab-btn" data-tab="builds">五階建築</button>
+          <button class="tab-btn" data-tab="builds">建築圖鑑</button>
           <button class="tab-btn" data-tab="fame">賽季名人堂</button>
         </div>
       </div>
@@ -1159,14 +1408,33 @@ export class UIController {
             : `<p class="sub-hint">印章與等級／經驗值皆跨季永久保留！照片題槽位待接 Google 相簿。</p>`}
         `;
       } else if (tab === 'builds') {
-        panel.innerHTML = `<div class="build-strip">${BUILDING_STAGES.slice(1)
-          .map((st, idx) => `
-            <div class="build-card">
-              <img src="${this.assetSrcs.buildings[idx]}" alt="${st.name}" />
-              <strong>Lv${st.level} ${st.name}</strong>
-              <small>租金 ×${st.tollMult}</small>
-            </div>`)
-          .join('')}</div>`;
+        panel.innerHTML = `
+          <div class="build-section-title">一般景點升級（Lv1–Lv5）</div>
+          <div class="build-strip">${BUILDING_STAGES.slice(1)
+            .map((st, idx) => `
+              <div class="build-card">
+                <img src="${this.assetSrcs.buildings[idx]}" alt="${st.name}" />
+                <strong>Lv${st.level} ${st.name}</strong>
+                <small>租金 ×${st.tollMult}</small>
+              </div>`)
+            .join('')}</div>
+          <div class="build-section-title" style="margin-top:10px">觀光工廠與連續地段大型建築</div>
+          <div class="build-strip build-strip-special">
+            <div class="build-card build-card-special">
+              <img src="${this.assetSrcs.specialBuildings.factory}" alt="觀光工廠" />
+              <strong>觀光工廠</strong>
+              <small>單格加蓋・每日股利 $${FACTORY_CONFIG.dailyDividendBase}</small>
+            </div>
+            ${Object.values(GRAND_BUILDINGS_CONFIG)
+              .map((cfg) => `
+                <div class="build-card build-card-special">
+                  <img src="${this.assetSrcs.specialBuildings[cfg.type]}" alt="${cfg.name}" />
+                  <strong>${cfg.shortName}</strong>
+                  <small>連續 ${cfg.requiredTiles} 格・最高 Lv${cfg.maxLevel}</small>
+                </div>`)
+              .join('')}
+          </div>
+        `;
       } else {
         panel.innerHTML = s.collection.hallOfFame.length
           ? s.collection.hallOfFame

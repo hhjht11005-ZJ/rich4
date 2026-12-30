@@ -11,6 +11,7 @@
  *   跳動黃箭頭、定位脈衝光環、浮動金額與工廠蒸氣粒子（支援「減少動畫」設定）。
  */
 import { WORLD_WIDTH, WORLD_HEIGHT } from '../data/boardData.js';
+import { GRAND_BUILDINGS_CONFIG } from '../data/playersConfig.js';
 import { audioFx } from '../engine/audioFx.js';
 
 export class BoardRenderer {
@@ -269,13 +270,22 @@ export class BoardRenderer {
     const w = this.screenToWorld(sx, sy);
     let best = null;
     let bestDist = 36;
+    for (const gb of Object.values(this.game.state.grandBuildings || {})) {
+      const cx = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gb.tileIds.length;
+      const cy = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gb.tileIds.length;
+      const dg = Math.hypot(w.x - cx, w.y - (cy - 22));
+      if (dg < 36 && dg < bestDist) {
+        bestDist = dg;
+        best = this.game.state.tiles[gb.tileIds[0]];
+      }
+    }
     for (const t of this.game.state.tiles) {
       const d = Math.hypot(w.x - t.x, w.y - t.y);
       if (d < bestDist) {
         bestDist = d;
         best = t;
       }
-      if (t.type === 'land' && (t.owner !== null || t.level > 0 || t.isFactory)) {
+      if (t.type === 'land' && !t.grandId && (t.owner !== null || t.level > 0 || t.isFactory)) {
         const dh = Math.hypot(w.x - t.hx, w.y - (t.hy - 18));
         if (dh < 26 && dh < bestDist) {
           bestDist = dh;
@@ -392,16 +402,33 @@ export class BoardRenderer {
       if (this.steamTimer > 0.65) {
         this.steamTimer = 0;
         for (const t of this.game.state.tiles) {
-          if (t.isFactory) {
+          if (t.isFactory && !t.grandId) {
             this.particles.push({
               kind: 'steam',
               x: t.hx + 10 + (Math.random() - 0.5) * 6,
-              y: t.hy - (t.level >= 1 ? 34 : 28),
+              y: t.hy - (t.level >= 1 ? 30 : 38),
               vx: (Math.random() - 0.5) * 8,
-              vy: -18 - Math.random() * 8,
+              vy: -16 - Math.random() * 7,
               life: 0,
-              maxLife: 1.1,
-              size: 4 + Math.random() * 3
+              maxLife: 1.0,
+              size: 3.4 + Math.random() * 2.5
+            });
+          }
+        }
+        for (const gb of Object.values(this.game.state.grandBuildings || {})) {
+          if (gb.level >= 3) {
+            const cx = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gb.tileIds.length;
+            const cy = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gb.tileIds.length;
+            this.particles.push({
+              kind: 'spark',
+              x: cx + (Math.random() - 0.5) * 34,
+              y: cy - 30 - Math.random() * 24,
+              vx: (Math.random() - 0.5) * 14,
+              vy: -20 - Math.random() * 14,
+              life: 0,
+              maxLife: 0.75,
+              size: 3 + Math.random() * 2,
+              color: '#FFD43B'
             });
           }
         }
@@ -787,6 +814,62 @@ export class BoardRenderer {
     ctx.stroke();
     ctx.restore();
 
+    // 2b-0. 連續地段提示線與大型特殊建築合併廣場
+    for (const gb of Object.values(this.game.state.grandBuildings || {})) {
+      if (!gb.tileIds || gb.tileIds.length < 2) continue;
+      const pts = gb.tileIds.map((id) => tiles[id]).filter(Boolean);
+      if (pts.length < 2) continue;
+      const ownerColor = gb.owner === 0 ? '#1D6FE2' : '#D63638';
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const trace = () => {
+        ctx.beginPath();
+        pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.hx, pt.hy) : ctx.lineTo(pt.hx, pt.hy)));
+      };
+      // 柔和陰影
+      ctx.save();
+      ctx.translate(2, 5);
+      trace();
+      ctx.strokeStyle = 'rgba(20, 32, 16, 0.34)';
+      ctx.lineWidth = 34;
+      ctx.stroke();
+      ctx.restore();
+      // 外框木褐線
+      trace();
+      ctx.strokeStyle = '#533015';
+      ctx.lineWidth = 34;
+      ctx.stroke();
+      // 玩家勢力邊緣
+      trace();
+      ctx.strokeStyle = ownerColor;
+      ctx.lineWidth = 29;
+      ctx.stroke();
+      // 暖金奶油廣場鋪面
+      trace();
+      ctx.strokeStyle = '#FFF3C4';
+      ctx.lineWidth = 22;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 相鄰未合併同主地段提示虛線（提醒玩家可蓋大型特殊建築）
+    for (let id = 1; id < tiles.length - 1; id++) {
+      const a = tiles[id];
+      const b = tiles[id + 1];
+      if (a.type === 'land' && b.type === 'land' && a.owner !== null && a.owner === b.owner && !a.grandId && !b.grandId) {
+        ctx.save();
+        ctx.strokeStyle = a.owner === 0 ? 'rgba(29,111,226,0.72)' : 'rgba(214,54,56,0.72)';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(a.hx, a.hy);
+        ctx.lineTo(b.hx, b.hy);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // 2b. 內陸草坪房屋基座（不再漂浮於外海！）
     for (const t of tiles) {
       if (t.type !== 'land') continue;
@@ -944,11 +1027,14 @@ export class BoardRenderer {
       // 全觀：編號/簡稱/所有權（當前格或 hover 額外顯示價格）
       // 跟隨：完整景點名 + 價格 / Lv 與過路費
       let txt;
+      const gb = t.grandId ? this.game.state.grandBuildings?.[t.grandId] : null;
       if (isFollow || isActiveStanding || isHovered) {
         const nm = t.shortName;
         const pVal = t.owner === null
           ? `$${t.price.toLocaleString()}`
-          : `${t.isFactory ? '廠' : ''}L${t.level} $${this.game.getTollAmount(t)}`;
+          : gb
+            ? `${GRAND_BUILDINGS_CONFIG[gb.type].shortName}L${gb.level} $${this.game.getTollAmount(t)}`
+            : `${t.isFactory ? '廠' : ''}L${t.level} $${this.game.getTollAmount(t)}`;
         txt = `${nm} ${pVal}`;
       } else {
         txt = t.shortName;
@@ -1015,10 +1101,20 @@ export class BoardRenderer {
   drawLayer3BuildingsAndTokens(ctx) {
     const tiles = this.game.state.tiles;
     const renderItems = [];
+    const drawnGrandIds = new Set();
 
-    // 重要修正（P0 #1）：Lv0 只要蓋了觀光工廠也要畫出來！
+    // 重要修正（P0 #1）：Lv0 只要蓋了觀光工廠也要畫出來！連續地段大型建築置中合併繪製。
     for (const t of tiles) {
       if (t.type !== 'land' || t.owner === null) continue;
+      if (t.grandId && this.game.state.grandBuildings?.[t.grandId]) {
+        if (drawnGrandIds.has(t.grandId)) continue;
+        drawnGrandIds.add(t.grandId);
+        const gb = this.game.state.grandBuildings[t.grandId];
+        const cx = gb.tileIds.reduce((s, id) => s + tiles[id].hx, 0) / gb.tileIds.length;
+        const cy = gb.tileIds.reduce((s, id) => s + tiles[id].hy, 0) / gb.tileIds.length;
+        renderItems.push({ kind: 'grandBuilding', sortY: cy + 2, gb, cx, cy });
+        continue;
+      }
       if (t.level < 1 && !t.isFactory) continue;
       renderItems.push({ kind: 'building', sortY: t.hy, tile: t });
     }
@@ -1044,7 +1140,8 @@ export class BoardRenderer {
     renderItems.sort((a, b) => a.sortY - b.sortY);
 
     for (const item of renderItems) {
-      if (item.kind === 'building') this.drawBuilding(ctx, item.tile);
+      if (item.kind === 'grandBuilding') this.drawGrandBuilding(ctx, item);
+      else if (item.kind === 'building') this.drawBuilding(ctx, item.tile);
       else this.drawPlayerToken(ctx, item);
     }
 
@@ -1104,6 +1201,63 @@ export class BoardRenderer {
     this.drawBoardDice(ctx);
   }
 
+  drawGrandBuilding(ctx, item) {
+    const { gb, cx, cy } = item;
+    const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+    const img = this.assets.specialBuildings?.[gb.type];
+    if (!cfg || !img || !img.complete) return;
+
+    let pop = 1;
+    if (this.buildPopTimers[gb.id] !== undefined) {
+      const t = this.buildPopTimers[gb.id];
+      pop = t < 0.5 ? 0.28 + t * 1.85 : 1.2 - (t - 0.5) * 0.4;
+    }
+
+    const baseH = gb.tileIds.length >= 3 ? 74 : 62;
+    const targetH = baseH + (gb.level - 1) * 7;
+    const scale = targetH / img.naturalHeight;
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    const ownerColor = gb.owner === 0 ? '#1D6FE2' : '#D63638';
+
+    ctx.save();
+    ctx.translate(cx, cy + 4);
+    ctx.scale(pop, pop);
+
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(3, 2, dw * 0.44, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.drawImage(img, -dw / 2, -dh + 6, dw, dh);
+
+    if (gb.level >= 3 && !this.reducedMotion) {
+      const g = 0.5 + 0.5 * Math.sin(this.elapsed * 5.2 + gb.tileIds[0]);
+      ctx.fillStyle = `rgba(255, 240, 140, ${0.45 + g * 0.55})`;
+      drawStar(ctx, 0, -dh + 2, 4, 6 + g * 3, 2.2);
+    }
+
+    // 精緻木褐＋勢力色名牌（避免 Linux 無頭字型缺 emoji）
+    const label = `${cfg.shortName} L${gb.level}`;
+    ctx.font = '900 9.5px "Noto Sans TC", sans-serif';
+    const tw = ctx.measureText(label).width + 12;
+    const th = 14.5;
+    const by = -dh - 2;
+    ctx.fillStyle = gb.level >= 3 ? '#FFF2A6' : '#FFF8E4';
+    ctx.strokeStyle = ownerColor;
+    ctx.lineWidth = 2;
+    roundRect(ctx, -tw / 2, by - th / 2, tw, th, 4.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#3B200B';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, by + 0.4);
+
+    ctx.restore();
+  }
+
   drawBuilding(ctx, tile) {
     let pop = 1;
     if (this.buildPopTimers[tile.id] !== undefined) {
@@ -1116,56 +1270,32 @@ export class BoardRenderer {
     ctx.scale(pop, pop);
 
     if (tile.level === 0 && tile.isFactory) {
-      // 專為 Lv0 觀光工廠繪製 2.5D 可愛廠房＋煙囪，確保購地直接蓋廠清晰可見！
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      ctx.beginPath();
-      ctx.ellipse(2, 1, 16, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
+      const facImg = this.assets.specialBuildings?.factory;
+      if (facImg && facImg.complete && facImg.naturalHeight > 0) {
+        const targetH = 44;
+        const scale = targetH / facImg.naturalHeight;
+        const dw = facImg.naturalWidth * scale;
+        const dh = facImg.naturalHeight * scale;
 
-      // 主體廠房
-      ctx.fillStyle = '#F6AD55';
-      ctx.strokeStyle = '#4E2B10';
-      ctx.lineWidth = 1.8;
-      roundRect(ctx, -14, -18, 28, 18, 3);
-      ctx.fill();
-      ctx.stroke();
+        ctx.fillStyle = 'rgba(0,0,0,0.26)';
+        ctx.beginPath();
+        ctx.ellipse(2.5, 1, dw * 0.42, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      // 鋸齒屋頂
-      ctx.fillStyle = '#C05621';
-      ctx.beginPath();
-      ctx.moveTo(-15, -18);
-      ctx.lineTo(-7, -26);
-      ctx.lineTo(-7, -18);
-      ctx.lineTo(1, -26);
-      ctx.lineTo(1, -18);
-      ctx.lineTo(14, -18);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+        ctx.drawImage(facImg, -dw / 2, -dh + 4, dw, dh);
 
-      // 煙囪
-      ctx.fillStyle = '#A0AEC0';
-      ctx.fillRect(6, -33, 6, 15);
-      ctx.strokeRect(6, -33, 6, 15);
-
-      // 門面小窗
-      ctx.fillStyle = '#FFFBEB';
-      ctx.fillRect(-10, -12, 6, 5);
-      ctx.fillRect(-1, -12, 6, 5);
-
-      // 橘色工廠牌
-      ctx.fillStyle = '#F5821F';
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.3;
-      roundRect(ctx, -14, -44, 28, 12, 3);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 7.8px "Noto Sans TC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('觀光廠', 0, -38);
-
+        ctx.fillStyle = '#F5821F';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.3;
+        roundRect(ctx, -16, -dh - 8, 32, 12, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 7.8px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('觀光廠', 0, -dh - 2);
+      }
       ctx.restore();
       return;
     }
@@ -1195,17 +1325,23 @@ export class BoardRenderer {
     }
 
     if (tile.isFactory) {
+      const facImg = this.assets.specialBuildings?.factory;
+      if (facImg && facImg.complete && facImg.naturalHeight > 0) {
+        const fh = 26;
+        const fw = (facImg.naturalWidth / facImg.naturalHeight) * fh;
+        ctx.drawImage(facImg, dw * 0.2, -fh + 5, fw, fh);
+      }
       ctx.fillStyle = '#F5821F';
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 1.3;
-      roundRect(ctx, dw / 2 - 12, -dh + 1, 20, 12, 3);
+      roundRect(ctx, dw / 2 - 6, -dh + 1, 18, 11.5, 3);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 8px "Noto Sans TC", sans-serif';
+      ctx.font = 'bold 7.6px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('廠', dw / 2 - 2, -dh + 7);
+      ctx.fillText('廠', dw / 2 + 3, -dh + 6.8);
     }
     ctx.restore();
   }

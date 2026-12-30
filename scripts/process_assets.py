@@ -16,6 +16,7 @@ SRC_MAP = ARTIFACT_DIR / "taiwan_map_bg_1798528096840.jpg"
 SRC_BUILDINGS = ARTIFACT_DIR / "buildings_5stage_1798528088529.jpg"
 SRC_CHARACTERS = ARTIFACT_DIR / "characters_5sheet_1798528089398.jpg"
 SRC_VEHICLES = ARTIFACT_DIR / "rich4_drivers_2sheet_1798611633297.jpg"
+SRC_SPECIAL_BUILDINGS = ARTIFACT_DIR / "rich4_special_buildings_4sheet_1798614396537.jpg"
 
 
 def remove_white_bg(img: Image.Image) -> Image.Image:
@@ -319,31 +320,124 @@ def main() -> None:
         cutouts.append((f"{name} ({sp.size[0]}x{sp.size[1]})", sp))
         print(f"  saved {out.name}: {sp.size}, {out.stat().st_size // 1024} KB")
 
-    # 5. Cutout verification sheet on green #4EA84C canvas
-    canvas = Image.new("RGBA", (1280, 680), (78, 168, 76, 255))
+    # 5. Special & Grand Buildings (4)
+    def remove_enclosed_white_pockets(rgba: Image.Image, max_y_frac: float = 0.78, min_area: int = 8) -> Image.Image:
+        """Clear trapped near-pure-white sky pockets inside Ferris wheel / archways / pennants."""
+        out_img = rgba.copy()
+        w, h = out_img.size
+        px = out_img.load()
+        visited = bytearray(w * h)
+        y_limit = int(h * max_y_frac)
+
+        def is_sky_white(r: int, g: int, b: int, a: int) -> bool:
+            if a == 0:
+                return False
+            mx = max(r, g, b)
+            mn = min(r, g, b)
+            return r >= 242 and g >= 242 and b >= 242 and (mx - mn) <= 10
+
+        cleared_total = 0
+        for sy in range(y_limit):
+            for sx in range(w):
+                idx = sy * w + sx
+                if visited[idx]:
+                    continue
+                r, g, b, a = px[sx, sy]
+                if not is_sky_white(r, g, b, a):
+                    visited[idx] = 1
+                    continue
+                comp = []
+                q = deque([(sx, sy)])
+                visited[idx] = 1
+                touches_below_limit = False
+                while q:
+                    x, y = q.popleft()
+                    comp.append((x, y))
+                    if y >= y_limit:
+                        touches_below_limit = True
+                    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        nx, ny = x + dx, y + dy
+                        if 0 <= nx < w and 0 <= ny < h:
+                            ni = ny * w + nx
+                            if not visited[ni]:
+                                nr, ng, nb, na = px[nx, ny]
+                                if is_sky_white(nr, ng, nb, na):
+                                    visited[ni] = 1
+                                    q.append((nx, ny))
+                if not touches_below_limit and len(comp) >= min_area:
+                    for cx, cy in comp:
+                        cr, cg, cb, _ = px[cx, cy]
+                        px[cx, cy] = (cr, cg, cb, 0)
+                    cleared_total += len(comp)
+
+        if cleared_total:
+            # 1-pass soft fringe fade next to newly cleared pockets
+            updates = []
+            for y in range(1, y_limit):
+                for x in range(1, w - 1):
+                    r, g, b, a = px[x, y]
+                    if a == 0:
+                        continue
+                    lum = 0.299 * r + 0.587 * g + 0.114 * b
+                    chroma = max(r, g, b) - min(r, g, b)
+                    if lum > 220 and chroma < 22:
+                        if any(px[x + dx, y + dy][3] == 0 for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))):
+                            t = min(1.0, max(0.0, (252 - lum) / 32.0))
+                            updates.append((x, y, (r, g, b, int(a * (t ** 1.3)))))
+            for x, y, val in updates:
+                px[x, y] = val
+            print(f"    cleared {cleared_total} trapped sky-white px")
+        return out_img
+
+    print("Processing 4 special buildings sheet...")
+    sb_specs = [("factory", 220), ("mall", 240), ("museum", 240), ("park", 250)]
+    sb_rgba = remove_white_bg(Image.open(SRC_SPECIAL_BUILDINGS))
+    sb_segs = find_horizontal_segments(sb_rgba, 4)
+    print("  segments:", sb_segs)
+    for (name, mh), (x0, x1) in zip(sb_specs, sb_segs):
+        sp = crop_and_resize(sb_rgba, x0, x1, max_h=mh, pad=4)
+        if name == "park":
+            sp = remove_enclosed_white_pockets(sp, max_y_frac=0.72, min_area=6)
+        elif name in ("factory", "mall", "museum"):
+            sp = remove_enclosed_white_pockets(sp, max_y_frac=0.45, min_area=10)
+        sp = sharpen_rgba_rgb(sp)
+        out = ASSETS_DIR / "buildings" / f"{name}.png"
+        sp.save(out, optimize=True)
+        cutouts.append((f"{name} ({sp.size[0]}x{sp.size[1]})", sp))
+        print(f"  saved {out.name}: {sp.size}, {out.stat().st_size // 1024} KB")
+
+    # 6. Cutout verification sheet on green #4EA84C canvas (4 tidy non-overlapping rows)
+    canvas = Image.new("RGBA", (1280, 1060), (78, 168, 76, 255))
     draw = ImageDraw.Draw(canvas)
     draw.text((20, 12), "Cut-out Sprite Verification Sheet (on #4EA84C meadow green)", fill=(255, 255, 255, 255))
 
-    # Row 1: buildings
+    # Row 1: buildings (5)
     for i, (label, sp) in enumerate(cutouts[:5]):
         cx = 130 + i * 245
-        cy = 185 - sp.height
+        cy = 250 - sp.height
         canvas.alpha_composite(sp, (cx - sp.width // 2, cy))
-        draw.text((cx - 50, 195), label, fill=(255, 255, 200, 255))
+        draw.text((cx - 50, 258), label, fill=(255, 255, 200, 255))
 
-    # Row 2: characters
+    # Row 2: characters (5)
     for i, (label, sp) in enumerate(cutouts[5:10]):
         cx = 130 + i * 245
-        cy = 465 - sp.height
+        cy = 520 - sp.height
         canvas.alpha_composite(sp, (cx - sp.width // 2, cy))
-        draw.text((cx - 60, 475), label, fill=(255, 255, 200, 255))
+        draw.text((cx - 60, 528), label, fill=(255, 255, 200, 255))
 
-    # Row 3: vehicles (shown 1.5x bigger + native)
+    # Row 3: vehicles (2)
     for i, (label, sp) in enumerate(cutouts[10:12]):
-        cx = 360 + i * 420
-        cy = 635 - sp.height
+        cx = 360 + i * 440
+        cy = 775 - sp.height
         canvas.alpha_composite(sp, (cx - sp.width // 2, cy))
-        draw.text((cx - 55, 645), label, fill=(255, 255, 200, 255))
+        draw.text((cx - 55, 782), label, fill=(255, 255, 200, 255))
+
+    # Row 4: special buildings (4)
+    for i, (label, sp) in enumerate(cutouts[12:16]):
+        cx = 175 + i * 310
+        cy = 1025 - sp.height
+        canvas.alpha_composite(sp, (cx - sp.width // 2, cy))
+        draw.text((cx - 60, 1032), label, fill=(255, 255, 200, 255))
 
     canvas.convert("RGB").save(SCRATCH_DIR / "cutout_check.png")
     print(f"Saved cutout check sheet: {SCRATCH_DIR / 'cutout_check.png'}")

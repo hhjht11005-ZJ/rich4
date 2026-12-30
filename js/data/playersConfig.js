@@ -68,6 +68,57 @@ export const FACTORY_CONFIG = {
   desc: '每日結算固定發放觀光工廠股利 $600 × 物價指數！'
 };
 
+export const GRAND_BUILDINGS_CONFIG = {
+  mall: {
+    type: 'mall',
+    name: '大型購物中心',
+    shortName: '購物中心',
+    icon: '🛍',
+    requiredTiles: 2,
+    maxLevel: 3,
+    costRatio: 0.65,
+    upgradeRatio: 0.45,
+    tollMults: [1.85, 2.45, 3.15],
+    dailyRevenueBase: 500,
+    quizBonusMult: 1.0,
+    museumItemChances: [0, 0, 0],
+    ownLandBonusBase: 0,
+    desc: '整合連續 2 格景點興建！收取高額商場消費過路費，且每日換日發放商場分紅。'
+  },
+  museum: {
+    type: 'museum',
+    name: '台灣歷史博物館',
+    shortName: '博物館',
+    icon: '🏛',
+    requiredTiles: 2,
+    maxLevel: 3,
+    costRatio: 0.60,
+    upgradeRatio: 0.42,
+    tollMults: [1.45, 1.95, 2.50],
+    dailyRevenueBase: 250,
+    quizBonusMult: 1.5,
+    museumItemChances: [0.45, 0.70, 0.95],
+    ownLandBonusBase: 0,
+    desc: '整合連續 2 格景點興建！每日換日有機率研發贈送道具卡（雙骰／三骰／免過路費），且本館景點答題獎金 +50%。'
+  },
+  park: {
+    type: 'park',
+    name: '夢幻遊樂園',
+    shortName: '遊樂園',
+    icon: '🎡',
+    requiredTiles: 3,
+    maxLevel: 3,
+    costRatio: 0.70,
+    upgradeRatio: 0.48,
+    tollMults: [2.35, 3.10, 4.00],
+    dailyRevenueBase: 900,
+    quizBonusMult: 1.25,
+    museumItemChances: [0, 0, 0],
+    ownLandBonusBase: 800,
+    desc: '整合連續 3 格景點的終極地標！超高遊園套票過路費、豐厚每日營運收益，自己停靠還能領開園慶典獎金！'
+  }
+};
+
 export const LEVEL_THRESHOLDS = [
   { level: 1, xp: 0, title: '環島新手', perk: '起點旅費 $2,000' },
   { level: 2, xp: 100, title: '在地旅人', perk: '答題獎金 +10%' },

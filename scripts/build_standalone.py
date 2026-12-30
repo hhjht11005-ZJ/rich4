@@ -54,6 +54,10 @@ def main() -> None:
             img_to_webp_data_uri(assets_dir / "buildings" / f"b{i}.png", quality=94)
             for i in range(1, 6)
         ],
+        "specialBuildings": {
+            name: img_to_webp_data_uri(assets_dir / "buildings" / f"{name}.png", quality=94)
+            for name in ("factory", "mall", "museum", "park")
+        },
         "characters": {
             name: img_to_webp_data_uri(assets_dir / "characters" / f"{name}.png", quality=90)
             for name in ("tudigong", "caishen", "qiongshen", "villain", "dog")
