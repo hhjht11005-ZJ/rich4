@@ -1970,3 +1970,90 @@ body {
   }
 }
 
+/* ── 旅行回憶自訂題管理列表 ── */
+.mem-quiz-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mem-quiz-card {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 253, 245, 0.92);
+  border: 2px solid var(--wood-trim);
+  box-shadow: 0 2px 0 rgba(61, 33, 12, 0.2);
+}
+
+.mem-quiz-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.mem-quiz-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mem-tile-chip {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--wood-mid);
+  color: #fff8e4;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mem-photo-tag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e9f6fc;
+  color: #165678;
+  border: 1px solid var(--ocean-blue);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.mem-opt-count {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mem-quiz-q {
+  margin: 0;
+  font-size: 12.8px;
+  font-weight: 700;
+  color: var(--ink-dark);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.mem-del-btn {
+  flex-shrink: 0;
+  min-height: 30px;
+  padding: 2px 9px;
+  border-radius: 7px;
+  border: 1.8px solid #8d1c1c;
+  background: #fde8e8;
+  color: #a61e1e;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.mem-del-btn:active {
+  transform: translateY(1px);
+}
+
+

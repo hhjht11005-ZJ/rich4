@@ -1078,7 +1078,7 @@ export class UIController {
         const allQ = this.game.getTileQuizzes(tile.id);
         qs = {
           tileId: tile.id,
-          questions: allQ.slice(0, total),
+          questions: allQ.slice(0, total).map(shuffleQuizOptionsLocal),
           index: 0,
           earnedTotal: 0,
           correctCount: 0,
@@ -1603,59 +1603,158 @@ export class UIController {
   }
 
   /**
-   * 旅行回憶入口（P3 #17 基礎）：分流示範題與自訂回憶題，訪客不可見私人內容
+   * 旅行回憶入口（P3 #17）：分流示範題與自訂回憶題，提供已建立題目管理／刪除與新增介面（訪客不可見私人內容）
    */
-  openMemoriesModal() {
+  openMemoriesModal(defaultTab = null) {
     const isGuest = this.game.isGuestView();
     const lands = this.game.state.tiles.filter((t) => t.type === 'land');
-    const totalCustom = Object.values(this.game.state.customQuizzes).reduce((s, a) => s + a.length, 0);
+    const allCustomEntries = [];
+    for (const t of lands) {
+      const list = Array.isArray(this.game.state.customQuizzes[t.id]) ? this.game.state.customQuizzes[t.id] : [];
+      list.forEach((item, idx) => {
+        allCustomEntries.push({
+          tile: t,
+          item,
+          quizId: item.id || `idx_${idx}`
+        });
+      });
+    }
+    const totalCustom = allCustomEntries.length;
+    const activeTab = defaultTab || (totalCustom > 0 ? 'manage' : 'add');
 
     this.el.modalBackdrop.classList.add('open');
     this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
       <div class="wood-header">
         <span class="modal-badge badge-pink">旅行回憶</span>
-        <h3>相簿照片題與自訂問答</h3>
+        <h3>相簿照片題與自訂問答管理</h3>
       </div>
-      <div class="wood-body">
-        ${isGuest
-          ? `<div class="private-slot">訪客模式已隱藏私人旅遊照片題與自訂題庫，僅認領後的雙人玩家可見。</div>`
-          : `
-            <p>已預留 <strong>${lands.length} 個景點</strong> 的旅遊照片題位，目前共有 <strong>${totalCustom} 題</strong> 雙人自訂回憶題。</p>
-            <div class="attr-list">
-              ${lands.map((t) => {
-                const cCount = (this.game.state.customQuizzes[t.id] || []).length;
-                const dCount = typeof t.demoQuizCount === 'number' ? t.demoQuizCount : (t.quizzes?.length || 0);
-                return `
-                  <button class="attr-row" data-mem-tid="${t.id}" type="button">
-                    <div class="attr-left">
-                      <span class="attr-num">${t.id}</span>
-                      <div>
-                        <div class="attr-name">${escapeHtml(t.name)}</div>
-                        <div class="attr-meta">示範題 ${dCount} 題 · 自訂回憶 ${cCount} 題</div>
-                      </div>
-                    </div>
-                    <span class="attr-tag p0">新增題</span>
-                  </button>`;
-              }).join('')}
-            </div>
-            <p class="sub-hint">線上模式支援填入 https:// 照片網址，且正解僅保存於後端不洩漏給訪客。</p>
-          `}
-      </div>
+      ${!isGuest ? `
+        <div class="sticky-tabs">
+          <div class="tab-bar">
+            <button class="tab-btn ${activeTab === 'manage' ? 'active' : ''}" data-mem-tab="manage" type="button">已建立(${totalCustom})</button>
+            <button class="tab-btn ${activeTab === 'add' ? 'active' : ''}" data-mem-tab="add" type="button">新增題目(${lands.length})</button>
+          </div>
+        </div>
+      ` : ''}
+      <div class="wood-body" id="mem-body"></div>
       <div class="wood-actions">
-        <button class="btn-yes" id="mem-close">關閉</button>
+        <button class="btn-yes" id="mem-close" type="button">關閉</button>
       </div>
     `;
-    this.el.modalBox.querySelectorAll('[data-mem-tid]').forEach((b) => {
-      b.onclick = () => {
-        const tile = this.game.state.tiles[Number(b.dataset.memTid)];
-        this.openAddCustomQuizModal(tile);
+
+    const bodyEl = document.getElementById('mem-body');
+    const renderTab = (tab) => {
+      if (isGuest) {
+        bodyEl.innerHTML = `<div class="private-slot">訪客模式已隱藏私人旅遊照片題與自訂題庫，僅認領後的雙人玩家可見。</div>`;
+        return;
+      }
+      if (tab === 'manage') {
+        if (allCustomEntries.length === 0) {
+          bodyEl.innerHTML = `
+            <div class="private-slot">目前還沒有自訂回憶題！切到「新增題目」挑選景點即可建立專屬照片題，出題時系統會自動隨機洗牌選項順序。</div>
+            <div class="inline-btns">
+              <button class="btn-sub" id="mem-jump-add" type="button">前往新增題目</button>
+            </div>
+          `;
+          document.getElementById('mem-jump-add')?.addEventListener('click', () => {
+            this.openMemoriesModal('add');
+          });
+          return;
+        }
+        bodyEl.innerHTML = `
+          <div class="mem-quiz-list">
+            ${allCustomEntries.map(({ tile, item, quizId }) => {
+              const hasPhoto = typeof item.photoUrl === 'string' && /^https:\/\/.+/i.test(item.photoUrl);
+              const optLen = Array.isArray(item.options) ? item.options.length : 0;
+              return `
+                <div class="mem-quiz-card">
+                  <div class="mem-quiz-head">
+                    <div class="mem-quiz-meta">
+                      <span class="mem-tile-chip">#${tile.id} ${escapeHtml(tile.shortName)}</span>
+                      ${hasPhoto ? `<span class="mem-photo-tag">含照片</span>` : ''}
+                      <span class="mem-opt-count">${optLen} 選項</span>
+                    </div>
+                    <button class="mem-del-btn" data-del-tid="${tile.id}" data-del-qid="${escapeHtml(quizId)}" type="button">刪除</button>
+                  </div>
+                  <p class="mem-quiz-q">${escapeHtml(item.q)}</p>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <p class="sub-hint" style="margin-top:8px">答題時系統會自動隨機打亂選項順序；正解僅保存於後端不洩漏給訪客。</p>
+        `;
+        bodyEl.querySelectorAll('.mem-del-btn').forEach((btn) => {
+          btn.onclick = async () => {
+            const tileId = Number(btn.dataset.delTid);
+            const quizId = btn.dataset.delQid;
+            const tile = this.game.state.tiles[tileId];
+            const confirmed = await this.showConfirmDialog({
+              title: '刪除回憶題',
+              badge: '題庫管理',
+              badgeClass: 'badge-red',
+              body: `<p>確定要刪除「<strong>${escapeHtml(tile?.name || '')}</strong>」的這道自訂回憶題嗎？刪除後無法復原。</p>`,
+              yesText: '確認刪除',
+              noText: '取消'
+            });
+            if (!confirmed) {
+              this.openMemoriesModal('manage');
+              return;
+            }
+            if (this.isOnline()) {
+              const out = await this.online.dispatchAction('deleteCustomQuiz', { tileId, quizId });
+              this.showToast(out.ok ? '已刪除該道回憶題' : (out.error || '刪除失敗'));
+            } else {
+              const ok = this.game.deleteCustomQuiz(tileId, quizId);
+              this.showToast(ok ? '已刪除該道回憶題' : '找不到要刪除的題目');
+            }
+            this.openMemoriesModal('manage');
+          };
+        });
+        return;
+      }
+
+      bodyEl.innerHTML = `
+        <p>已預留 <strong>${lands.length} 個景點</strong> 的旅遊照片題位，目前共有 <strong>${totalCustom} 題</strong> 雙人自訂回憶題。</p>
+        <div class="attr-list">
+          ${lands.map((t) => {
+            const cCount = (this.game.state.customQuizzes[t.id] || []).length;
+            const dCount = typeof t.demoQuizCount === 'number' ? t.demoQuizCount : (t.quizzes?.length || 0);
+            return `
+              <button class="attr-row" data-mem-tid="${t.id}" type="button">
+                <div class="attr-left">
+                  <span class="attr-num">${t.id}</span>
+                  <div>
+                    <div class="attr-name">${escapeHtml(t.name)}</div>
+                    <div class="attr-meta">示範題 ${dCount} 題 · 自訂回憶 ${cCount} 題</div>
+                  </div>
+                </div>
+                <span class="attr-tag p0">新增題</span>
+              </button>`;
+          }).join('')}
+        </div>
+        <p class="sub-hint">線上模式支援填入 https:// 照片網址，且正解僅保存於後端不洩漏給訪客。</p>
+      `;
+      bodyEl.querySelectorAll('[data-mem-tid]').forEach((b) => {
+        b.onclick = () => {
+          const tile = this.game.state.tiles[Number(b.dataset.memTid)];
+          this.openAddCustomQuizModal(tile, { returnToManage: true });
+        };
+      });
+    };
+
+    renderTab(activeTab);
+    this.el.modalBox.querySelectorAll('[data-mem-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        this.el.modalBox.querySelectorAll('[data-mem-tab]').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderTab(btn.dataset.memTab);
       };
     });
     document.getElementById('mem-close').onclick = () => this.closeModal();
   }
 
-  openAddCustomQuizModal(tile) {
+  openAddCustomQuizModal(tile, { returnToManage = false } = {}) {
     if (this.game.isGuestView()) {
       this.showToast('訪客模式無法新增自訂題！');
       return;
@@ -1668,24 +1767,29 @@ export class UIController {
         <h3>新增「${escapeHtml(tile.name)}」回憶題</h3>
       </div>
       <div class="wood-body">
-        <label class="form-lbl">題目內容<input id="cq-q" class="form-inp" placeholder="例如：我們那天在這裡點了什麼？" /></label>
-        <label class="form-lbl">選項 A（正解）<input id="cq-a" class="form-inp" placeholder="正解選項" /></label>
-        <label class="form-lbl">選項 B<input id="cq-b" class="form-inp" placeholder="干擾選項 1" /></label>
-        <label class="form-lbl">選項 C<input id="cq-c" class="form-inp" placeholder="干擾選項 2" /></label>
+        <label class="form-lbl">題目內容<input id="cq-q" class="form-inp" maxlength="240" placeholder="例如：我們那天在這裡點了什麼？" /></label>
+        <label class="form-lbl">選項 A（正解・出題時自動隨機洗牌）<input id="cq-a" class="form-inp" maxlength="120" placeholder="正解選項" /></label>
+        <label class="form-lbl">選項 B<input id="cq-b" class="form-inp" maxlength="120" placeholder="干擾選項 1" /></label>
+        <label class="form-lbl">選項 C（選填）<input id="cq-c" class="form-inp" maxlength="120" placeholder="干擾選項 2" /></label>
+        <label class="form-lbl">小知識／回憶說明（選填）<input id="cq-fact" class="form-inp" maxlength="260" placeholder="例如：那天海風超涼，排隊排了 20 分鐘！" /></label>
         <label class="form-lbl">照片連結（選填，僅限 https://）<input id="cq-photo" class="form-inp" type="url" placeholder="https://..." /></label>
-        <p class="sub-hint">訪客模式無法查看或編輯自訂題與私人照片；線上模式正解僅於後端比對。</p>
+        <p class="sub-hint">訪客模式無法查看或編輯自訂題與私人照片；線上模式正解僅於後端比對，出題時選項會自動隨機打亂。</p>
       </div>
       <div class="wood-actions">
-        <button id="cq-save" class="btn-yes">儲存題目</button>
-        <button id="cq-cancel" class="btn-no">取消</button>
+        <button id="cq-save" class="btn-yes" type="button">儲存題目</button>
+        <button id="cq-cancel" class="btn-no" type="button">取消</button>
       </div>
     `;
-    document.getElementById('cq-cancel').onclick = () => this.closeModal();
+    document.getElementById('cq-cancel').onclick = () => {
+      if (returnToManage) this.openMemoriesModal('add');
+      else this.closeModal();
+    };
     document.getElementById('cq-save').onclick = async () => {
       const q = document.getElementById('cq-q').value.trim();
       const a = document.getElementById('cq-a').value.trim();
       const b = document.getElementById('cq-b').value.trim();
       const c = document.getElementById('cq-c').value.trim();
+      const fact = document.getElementById('cq-fact').value.trim();
       const photoUrl = document.getElementById('cq-photo').value.trim();
       if (!q || !a || !b) {
         this.showToast('請至少填寫題目與選項 A/B');
@@ -1695,25 +1799,29 @@ export class UIController {
         this.showToast('照片連結僅支援 https:// 網址');
         return;
       }
+      const options = c ? [a, b, c] : [a, b];
       if (this.isOnline()) {
         const res = await this.online.dispatchAction('addCustomQuiz', {
           tileId: tile.id,
           q,
-          options: [a, b, c || '以上皆非'],
+          options,
           answer: 0,
+          ...(fact ? { fact } : {}),
           photoUrl
         });
         if (!res.ok) {
           this.showToast(res.error || '新增回憶題失敗');
           return;
         }
-        this.closeModal();
         this.showToast(`已新增「${tile.name}」線上專屬回憶題！`);
+        if (returnToManage) this.openMemoriesModal('manage');
+        else this.closeModal();
         return;
       }
-      if (this.game.addCustomQuiz(tile.id, { q, options: [a, b, c || '以上皆非'], answer: 0 })) {
-        this.closeModal();
+      if (this.game.addCustomQuiz(tile.id, { q, options, answer: 0, fact, photoUrl })) {
         this.showToast(`已新增「${tile.name}」專屬回憶題！`);
+        if (returnToManage) this.openMemoriesModal('manage');
+        else this.closeModal();
       }
     };
   }
@@ -1781,7 +1889,7 @@ export class UIController {
       html: `
         <div class="wood-header">
           <span class="modal-badge" style="background:${p.color}">${p.directionLabel}</span>
-          <h3>${p.name} · Lv${p.level} ${lvInfo.title}</h3>
+          <h3>${escapeHtml(p.name)} · Lv${p.level} ${escapeHtml(lvInfo.title)}</h3>
         </div>
         <div class="wood-body">
           <div class="quote-box">「${p.quote}」</div>
@@ -2315,4 +2423,20 @@ function escapeHtml(raw) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function shuffleQuizOptionsLocal(item) {
+  if (!item || !Array.isArray(item.options) || item.options.length < 2) return item;
+  const order = item.options.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const newOptions = order.map((idx) => item.options[idx]);
+  const newAnswer = order.indexOf(item.answer);
+  return {
+    ...item,
+    options: newOptions,
+    answer: newAnswer >= 0 ? newAnswer : 0
+  };
 }

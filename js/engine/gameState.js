@@ -1267,14 +1267,32 @@ export class GameState {
   addCustomQuiz(tileId, qObj) {
     if (!this.canMutateData()) return false;
     if (!this.state.customQuizzes[tileId]) this.state.customQuizzes[tileId] = [];
+    const qId = qObj.id || `cq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     this.state.customQuizzes[tileId].push({
+      id: qId,
       q: qObj.q,
       options: qObj.options,
       answer: qObj.answer,
       reward: 650,
       fact: qObj.fact || '雙人專屬旅遊回憶題！',
+      photoUrl: typeof qObj.photoUrl === 'string' && /^https:\/\/.+/i.test(qObj.photoUrl.trim()) ? qObj.photoUrl.trim() : '',
       isCustom: true
     });
+    this.emit();
+    return true;
+  }
+
+  deleteCustomQuiz(tileId, quizId) {
+    if (!this.canMutateData()) return false;
+    const list = this.state.customQuizzes[tileId];
+    if (!Array.isArray(list) || list.length === 0) return false;
+    const next = list.filter((item, idx) => {
+      const key = item.id || `idx_${idx}`;
+      return key !== String(quizId);
+    });
+    if (next.length === list.length) return false;
+    if (next.length > 0) this.state.customQuizzes[tileId] = next;
+    else delete this.state.customQuizzes[tileId];
     this.emit();
     return true;
   }

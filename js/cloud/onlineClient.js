@@ -343,7 +343,15 @@ export class OnlineSessionManager {
           onPrivate: (privDoc) => {
             this._applyPrivateDoc(privDoc, { source: 'live' });
           },
-          onError: () => {
+          onError: (errInfo, path) => {
+            const isPrivDenied =
+              Boolean(path && path.startsWith('onlinePrivate/')) &&
+              /permission-denied|insufficient permissions/i.test(errInfo?.error || '');
+            if (isPrivDenied) {
+              this._resetAuthCache(this.fbUser?.uid || '');
+              this.refreshState();
+              return;
+            }
             this._clearDocSubscription();
             this.syncStatus = 'polling';
             this._startGuestPolling();
@@ -452,6 +460,11 @@ export class OnlineSessionManager {
       source === 'live' && this.fbUser && this.viewerRole === 'bingbing' && matchDoc.account?.bingbingStatus !== 'approved';
     this._lastAccountSig = accSig;
 
+    if (revokedWhileBingbing) {
+      this.viewerRole = 'guest';
+      this.lastPrivateData = null;
+    }
+
     const mergedPriv = this.viewerRole === 'guest' ? null : (privateData || this.lastPrivateData);
     if (this.viewerRole !== 'guest' && privateData) {
       this.lastPrivateData = privateData;
@@ -481,14 +494,17 @@ export class OnlineSessionManager {
     }
 
     this.onlineGame.hydrate(hydratePayload, { silent });
+    if (revokedWhileBingbing) {
+      this._resetAuthCache(this.fbUser?.uid || '');
+      this._emitAuth();
+      this.refreshState();
+      return;
+    }
     if (prevRole !== this.viewerRole) {
       this._reconcileSyncTransport();
       this._emitAuth();
     }
-    if (revokedWhileBingbing) {
-      this._resetAuthCache(this.fbUser?.uid || '');
-      this.refreshState();
-    } else if (accountChangedWhileGuest) {
+    if (accountChangedWhileGuest) {
       this.refreshState();
     }
     if (!silent) {

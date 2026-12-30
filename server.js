@@ -526,12 +526,31 @@ function countTotalCustomQuizzes(customQuizMeta) {
   return Object.values(customQuizMeta).reduce((sum, list) => sum + (Array.isArray(list) ? list.length : 0), 0);
 }
 
+function shuffleQuizOptions(item, randomIntFn = (max) => crypto.randomInt(0, max)) {
+  const len = Array.isArray(item.options) ? item.options.length : 0;
+  const indices = Array.from({ length: len }, (_, idx) => idx);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = randomIntFn(i + 1);
+    const tmp = indices[i];
+    indices[i] = indices[j];
+    indices[j] = tmp;
+  }
+  const newOptions = indices.map((origIdx) => item.options[origIdx]);
+  const newAnswer = indices.indexOf(item.answer);
+  return {
+    ...item,
+    options: newOptions,
+    answer: newAnswer >= 0 ? newAnswer : item.answer
+  };
+}
+
 export function createApp({
   db,
   adminAuth,
   ownerEmail = process.env.LIAO_OWNER_EMAIL || '',
   nowFn = () => new Date(),
-  randomDieFn = () => crypto.randomInt(1, 7)
+  randomDieFn = () => crypto.randomInt(1, 7),
+  randomIntFn = (max) => crypto.randomInt(0, max)
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -541,9 +560,20 @@ export function createApp({
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'"
+    );
     next();
   });
   app.use(express.json({ limit: '64kb' }));
+  app.use((err, _req, res, next) => {
+    if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
+      res.status(400).json({ ok: false, error: '無效的 JSON 請求內容。', code: 'bad_json' });
+      return;
+    }
+    next(err);
+  });
 
   const configuredOwnerEmail = typeof ownerEmail === 'string' ? ownerEmail.trim().toLowerCase() : '';
   const matchRef = db.collection(COL_MATCHES).doc(MATCH_ID);
@@ -643,7 +673,12 @@ export function createApp({
 
       if (mSnap.exists && pSnap.exists && sSnap.exists) {
         const match = mSnap.data();
-        if (match.taipeiDateKey && todayKey <= match.taipeiDateKey) {
+        const isCurrentDay = match.taipeiDateKey && todayKey <= match.taipeiDateKey;
+        const isAlreadyDeferredToday =
+          match.pendingDayRollover === true &&
+          match.pendingTaiwanDateKey === todayKey &&
+          match.pendingTurn !== null;
+        if (isCurrentDay || isAlreadyDeferredToday) {
           const privateDoc = pSnap.data();
           const accountMeta = sSnap.data().accountMeta || createInitialAccountMeta();
           const viewerRole = getViewerRole(viewerUid, accountMeta);
@@ -747,7 +782,7 @@ export function createApp({
       // 絕不使用 Email 或含 '@' 的名稱作為公開顯示名稱
       const rawName = sanitizeText(decoded.name || '', 40);
       const viewerName = rawName.includes('@') ? '' : rawName;
-      const viewerEmail = sanitizeText(decoded.email || '', 160);
+      const viewerEmail = sanitizeText(decoded.email || '', 254);
 
       const out = await db.runTransaction(async (tx) => {
         const { match, privateDoc, secretsDoc } = await loadOrInitTx(tx, nowIso, todayKey);
@@ -999,7 +1034,7 @@ export function createApp({
             if (!gs.buyLand(step.tileId, actorIdx)) {
               throw makeHttpError(400, '現金不足或該地已被購買。', 'cannot_buy');
             }
-            gs.replaceCurrentPendingStep({ kind: 'ownLand', tileId: step.tileId, justBought: true });
+            gs.replaceCurrentPendingStep({ kind: 'ownLand', tileId: step.tileId, justBought: true, quizDone: Boolean(step.quizDone) });
           } else if (payload.decision === 'pass') {
             gs.shiftPendingStep();
             const dayInfo = finishQueueIfEmpty(gs);
@@ -1070,6 +1105,9 @@ export function createApp({
           if (!['buyLand', 'ownLand', 'tollPaid'].includes(head.kind)) {
             throw makeHttpError(409, '目前事件不支援答題。', 'quiz_not_allowed');
           }
+          if ((head.kind === 'ownLand' && head.justBought) || (head.kind === 'tollPaid' && head.pay?.usedPass)) {
+            throw makeHttpError(409, '此結算階段不支援額外問答。', 'quiz_not_allowed');
+          }
           if (head.quizDone) {
             throw makeHttpError(409, '本回合此景點已完成問答，無法重複答題。', 'quiz_already_done');
           }
@@ -1086,7 +1124,7 @@ export function createApp({
           const combined = [];
           for (let i = 0; i < customsMeta.length; i++) {
             const m = customsMeta[i];
-            const a = customsAns.find((x) => x.id === m.id) || customsAns[i];
+            const a = customsAns.find((x) => x.id === m.id);
             if (!m || !a) continue;
             combined.push({
               id: m.id,
@@ -1117,7 +1155,7 @@ export function createApp({
             throw makeHttpError(400, '此景點目前沒有題目。', 'no_questions');
           }
 
-          const picked = combined.slice(0, Math.min(reqCount, combined.length));
+          const picked = combined.slice(0, Math.min(reqCount, combined.length)).map((x) => shuffleQuizOptions(x, randomIntFn));
           activeQuizAnswers[pt.turnId] = picked.map((x) => ({
             id: x.id,
             answer: x.answer,
@@ -1225,6 +1263,9 @@ export function createApp({
           const fact = cleanText(rawFact) || '雙人專屬旅遊回憶題！';
           if (fact.length > 260) {
             throw makeHttpError(400, '小知識解析不可超過 260 字。', 'bad_fact');
+          }
+          if (payload.photoUrl !== undefined && typeof payload.photoUrl !== 'string') {
+            throw makeHttpError(400, '照片連結必須為文字網址。', 'bad_photo_url');
           }
           const photoUrl = sanitizeUrl(payload.photoUrl || '');
           if (photoUrl === null) {
