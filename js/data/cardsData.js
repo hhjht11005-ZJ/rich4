@@ -153,10 +153,10 @@ export const PASS_BY_EVENTS = [
   { mood: 'happy', title: '擦身・順便拍張背影照', text: '在海邊公路擦身而過互相揮手，打卡獲得旅費讚助！' },
   { mood: 'happy', title: '擦身・一起找到免費停車格', text: '默契滿分互相報位，省下一筆停車費還賺到好心情！' },
   // 吵架扣錢（兩人都扣，最低扣到 $0 不破產）
-  { mood: 'quarrel', title: '擦身・誰開太快吵起來', text: '黑 150 嫌 Civic 開太慢，Civic 說騎太靠邊，吵到喝珍奶消氣！' },
-  { mood: 'quarrel', title: '擦身・導航路線大爭辯', text: '一個堅持走西濱、一個堅持走省道，各自多繞路燒了油錢！' },
-  { mood: 'quarrel', title: '擦身・晚餐吃什麼僵持', text: '「隨便」之戰再次開打，最後兩人都多買了一堆宵夜！' },
-  { mood: 'quarrel', title: '擦身・忘記帶安全帽內襯', text: '互相碎唸一頓，只好順路各自買小物補血！' }
+  { mood: 'quarrel', sprite: 'villain', title: '擦身・誰開太快吵起來', text: '黑 150 嫌 Civic 開太慢，Civic 說騎太靠邊，吵到喝珍奶消氣！' },
+  { mood: 'quarrel', sprite: 'qiongshen', title: '擦身・導航路線大爭辯', text: '一個堅持走西濱、一個堅持走省道，各自多繞路燒了油錢！' },
+  { mood: 'quarrel', sprite: 'villain', title: '擦身・晚餐吃什麼僵持', text: '「隨便」之戰再次開打，最後兩人都多買了一堆宵夜！' },
+  { mood: 'quarrel', sprite: 'dog', title: '擦身・忘記帶安全帽內襯', text: '互相碎唸一頓，只好順路各自買小物補血！' }
 ];
 
 export const DATE_EVENTS = [

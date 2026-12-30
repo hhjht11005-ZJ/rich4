@@ -1,5 +1,6 @@
 /**
- * 台灣地圖大富翁 — 應用程式進入點
+ * 台灣地圖大富翁 — 應用程式進入點（Phase 1 v2）
+ * 載入所有圖像資源後才隱藏載入提示，避免假進度與跳動；若有未結算 `pendingTurn` 自動續玩！
  */
 import { GameState } from './engine/gameState.js';
 import { BoardRenderer } from './render/boardRenderer.js';
@@ -38,14 +39,17 @@ function loadImage(src) {
 
 async function boot() {
   const srcs = window.__RICH4_ASSETS__ || DEFAULT_ASSET_SRCS;
+  const loadingOverlay = document.getElementById('loading-overlay');
+  const loadingText = document.getElementById('loading-text');
 
-  // 若為內嵌單檔版，將玩家頭像也替換為 data URI
   if (window.__RICH4_ASSETS__) {
     const a0 = document.getElementById('avatar-0');
     const a1 = document.getElementById('avatar-1');
     if (a0) a0.src = srcs.vehicles.civic;
     if (a1) a1.src = srcs.vehicles.moto;
   }
+
+  if (loadingText) loadingText.textContent = '正在載入台灣地圖與立體素材…';
 
   const [mapImg, bImgs, cEntries, vEntries] = await Promise.all([
     loadImage(srcs.map),
@@ -70,13 +74,23 @@ async function boot() {
   ui = new UIController(game, renderer, srcs);
   renderer.start();
 
-  // 供自動化測試與開發除錯檢驗（不影響正常遊玩介面）
+  // 隱藏載入遮罩（此時所有圖像與狀態已就緒，無假進度）
+  if (loadingOverlay) {
+    loadingOverlay.classList.add('is-hidden');
+    setTimeout(() => loadingOverlay.remove(), 260);
+  }
+
   window.__RICH4_DEBUG__ = {
     game,
     renderer,
     ui,
     assets: loadedAssets
   };
+
+  // 若先前在待決事件／購地／答題期間重新整理，立即恢復原流程（P0 #2）
+  if (game.state.pendingTurn) {
+    ui.resumePendingTurn();
+  }
 }
 
 if (document.readyState === 'loading') {

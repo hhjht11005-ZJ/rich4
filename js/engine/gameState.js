@@ -1,7 +1,13 @@
 /**
- * 台灣地圖大富翁 — 核心遊戲狀態與規則引擎
- * 支援：嚴格交替（每人每日 3 骰）、道具多骰、擦身事件（同次最多 1 次、最低扣到 $0 不破產）、
- * 同格約會、買地蓋房 Lv1-5 / 觀光工廠、景點答題、角色升級、收集冊、每月賽季重置、帳號認領權限。
+ * 台灣地圖大富翁 — 核心遊戲狀態與規則引擎（Phase 1 v2）
+ *
+ * 修正重點：
+ * - 完整可序列化 `pendingTurn` 狀態機：擲骰、位置、待決事件、問答進度全數持久化；
+ *   重載頁面後恢復原本待決流程，絕不吃骰次、絕不瞬移回原地、絕不重複結算。
+ * - 雙向行進：廖老師順時針 (+1) vs 冰冰逆時針 (-1)，擦身事件同次最多 1 次、最低扣到 $0 不破產。
+ * - 全面訪客權限防護：所有資料修改、購買、建造、賽季重置、全部重來、跳到明天、自訂題皆檢查權限。
+ * - 賽季重置保留永久資產：人物等級 / XP、景點印章、角色圖鑑、賽季名人堂、自訂題目皆跨季保留。
+ * - 跨月自動觸發賽季結算並宣告冠軍。
  */
 import { INITIAL_BOARD_TILES, REGION_INFO } from '../data/boardData.js';
 import {
@@ -18,19 +24,36 @@ import {
   DATE_EVENTS
 } from '../data/cardsData.js';
 
-const STORAGE_KEY = 'taiwan_rich4_draft_v1';
+const STORAGE_KEY = 'taiwan_rich4_draft_v2';
+const LEGACY_STORAGE_KEY = 'taiwan_rich4_draft_v1';
 
 function deepClone(v) {
   return JSON.parse(JSON.stringify(v));
 }
 
-function formatDateOffset(baseStr, offsetDays) {
+function getDatePartsOffset(baseStr, offsetDays) {
   const [y, m, d] = baseStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
-  const yy = dt.getUTCFullYear();
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getUTCDate()).padStart(2, '0');
-  return `${yy}/${mm}/${dd}`;
+  return {
+    year: dt.getUTCFullYear(),
+    month: dt.getUTCMonth() + 1,
+    day: dt.getUTCDate()
+  };
+}
+
+function formatDateOffset(baseStr, offsetDays) {
+  const { year, month, day } = getDatePartsOffset(baseStr, offsetDays);
+  return `${year}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+}
+
+function makeSeasonId(baseStr, offsetDays) {
+  const { year, month } = getDatePartsOffset(baseStr, offsetDays);
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+function makeSeasonName(baseStr, offsetDays) {
+  const { year, month } = getDatePartsOffset(baseStr, offsetDays);
+  return `${year} 年 ${month} 月賽季`;
 }
 
 export class GameState {
@@ -40,46 +63,67 @@ export class GameState {
     this.load();
   }
 
-  createInitialState(preserveLifetime = null) {
+  createInitialState(preserveLifetime = null, nextStartDate = null) {
     const tiles = deepClone(INITIAL_BOARD_TILES);
-    const players = PLAYERS_CONFIG.map((cfg, idx) => ({
-      id: idx,
-      roleKey: cfg.roleKey,
-      name: cfg.name,
-      vehicle: cfg.vehicle,
-      vehicleLabel: cfg.vehicleLabel,
-      color: cfg.color,
-      money: cfg.startMoney,
-      pos: 0,
-      rollsLeft: cfg.rollsPerDay,
-      xp: 0,
-      level: 1,
-      items: { ...cfg.initialItems },
-      quote: cfg.quotes[0],
-      stamps: preserveLifetime?.players?.[idx]?.stamps
-        ? [...preserveLifetime.players[idx].stamps]
-        : [],
-      quizAnswered: 0,
-      datesCount: preserveLifetime?.players?.[idx]?.datesCount || 0,
-      passByCount: preserveLifetime?.players?.[idx]?.passByCount || 0,
-      bankrupt: false
-    }));
+    const startDate = nextStartDate || SEASON_CONFIG.startDate;
+    const seasonId = makeSeasonId(startDate, 0);
+    const seasonName = makeSeasonName(startDate, 0);
+
+    const players = PLAYERS_CONFIG.map((cfg, idx) => {
+      const keep = preserveLifetime?.players?.[idx];
+      return {
+        id: idx,
+        roleKey: cfg.roleKey,
+        name: cfg.name,
+        shortName: cfg.shortName,
+        vehicle: cfg.vehicle,
+        vehicleLabel: cfg.vehicleLabel,
+        direction: cfg.direction,
+        directionLabel: cfg.directionLabel,
+        color: cfg.color,
+        money: cfg.startMoney,
+        pos: 0,
+        rollsLeft: cfg.rollsPerDay,
+        // 等級與經驗值跨季永久保留（使用者拍板規則 #2）
+        xp: keep?.xp || 0,
+        level: keep?.level || 1,
+        items: { ...cfg.initialItems },
+        quote: cfg.quotes[0],
+        stamps: keep?.stamps ? [...keep.stamps] : [],
+        quizAnswered: keep?.quizAnswered || 0,
+        datesCount: keep?.datesCount || 0,
+        passByCount: keep?.passByCount || 0,
+        laps: 0,
+        bankrupt: false
+      };
+    });
 
     return {
-      version: 1,
-      seasonId: SEASON_CONFIG.seasonId,
-      seasonName: SEASON_CONFIG.seasonName,
+      version: 2,
+      mode: 'local', // local | online (P1 階段將隔離線上狀態)
+      seasonStartDate: startDate,
+      seasonId,
+      seasonName,
       day: 1,
       priceIndexPos: 0,
       currentPlayer: 0,
       selectedDiceCount: 1,
       lastDice: [],
       lastDiceSum: 0,
-      phase: 'idle', // idle | rolling | moving | modal
+      lastDiceActor: null,
+      phase: 'idle', // idle | moving | modal
+      pendingTurn: null,
+      settings: preserveLifetime?.settings
+        ? deepClone(preserveLifetime.settings)
+        : { reducedMotion: false },
       tiles,
       players,
       logs: [
-        { day: 1, text: '歡迎來到台灣地圖大富翁（1998 大富翁4 草版）！每人每日可骰 3 次，嚴格交替出發。', type: 'info' }
+        {
+          day: 1,
+          text: `${seasonName}開始！廖老師順時針 ↻、冰冰逆時針 ↺，每人每日 3 次嚴格交替。`,
+          type: 'info'
+        }
       ],
       account: preserveLifetime?.account
         ? deepClone(preserveLifetime.account)
@@ -87,7 +131,7 @@ export class GameState {
             activeRole: 'liao', // liao | bingbing | guest
             liaoClaimed: true,
             bingbingStatus: 'unclaimed', // unclaimed | pending | approved
-            localHotseat: true // 預設開啟雙人本機體驗，方便評測與試玩
+            localHotseat: true
           },
       collection: {
         charactersMet: preserveLifetime?.collection?.charactersMet
@@ -101,7 +145,7 @@ export class GameState {
         ? deepClone(preserveLifetime.customQuizzes)
         : {},
       stats: {
-        totalMoves: 0,
+        totalMoves: preserveLifetime?.stats?.totalMoves || 0,
         lastPassByEvent: null,
         lastDateEvent: null
       }
@@ -129,10 +173,13 @@ export class GameState {
   load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
+      if (!raw) {
+        // 清理舊版不支援 pendingTurn 的存檔，避免舊座標錯位
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+        return;
+      }
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.tiles) && parsed.tiles.length === 36) {
-        // Restore state while refreshing static tile coords/metadata from code
+      if (parsed && parsed.version === 2 && Array.isArray(parsed.tiles) && parsed.tiles.length === 36) {
         const freshTiles = deepClone(INITIAL_BOARD_TILES);
         for (let i = 0; i < 36; i++) {
           const oldT = parsed.tiles[i];
@@ -142,64 +189,33 @@ export class GameState {
             freshTiles[i].isFactory = !!oldT.isFactory;
           }
         }
-        this.state = { ...this.state, ...parsed, tiles: freshTiles };
-        this.state.phase = 'idle';
+        // 補齊新增欄位而不覆蓋 phase 或 pendingTurn（P0 #2 重載續玩）
+        this.state = {
+          ...this.state,
+          ...parsed,
+          tiles: freshTiles,
+          settings: { reducedMotion: false, ...(parsed.settings || {}) }
+        };
+        // 確保方向與最新規則一致
+        this.state.players.forEach((p, idx) => {
+          p.direction = PLAYERS_CONFIG[idx].direction;
+          p.directionLabel = PLAYERS_CONFIG[idx].directionLabel;
+          p.shortName = PLAYERS_CONFIG[idx].shortName;
+          p.laps = p.laps || 0;
+        });
       }
     } catch (_) {
       // ignore malformed storage
     }
   }
 
-  resetFullGame() {
-    this.state = this.createInitialState(null);
-    this.emit();
-  }
-
-  monthlySeasonReset() {
-    const curWinner = this.getNetWorth(0) >= this.getNetWorth(1) ? this.state.players[0] : this.state.players[1];
-    const record = {
-      seasonName: this.state.seasonName,
-      endedDay: this.state.day,
-      champion: curWinner.name,
-      netWorth: this.getNetWorth(curWinner.id)
-    };
-    const keep = {
-      players: this.state.players.map((p) => ({
-        stamps: p.stamps,
-        datesCount: p.datesCount,
-        passByCount: p.passByCount
-      })),
-      account: this.state.account,
-      collection: {
-        charactersMet: this.state.collection.charactersMet,
-        hallOfFame: [record, ...this.state.collection.hallOfFame].slice(0, 6)
-      },
-      customQuizzes: this.state.customQuizzes
-    };
-    this.state = this.createInitialState(keep);
-    this.addLog(`賽季已重置！上季冠軍：${record.champion}（總資產 $${record.netWorth.toLocaleString()}），收集冊與名人堂已保留。`, 'gold');
-    this.emit();
-    return record;
-  }
-
-  get priceIndex() {
-    return SEASON_CONFIG.priceIndices[this.state.priceIndexPos] || 1.0;
-  }
-
-  get currentDateString() {
-    return formatDateOffset(SEASON_CONFIG.startDate, this.state.day - 1);
-  }
-
-  get activePlayer() {
-    return this.state.players[this.state.currentPlayer];
-  }
-
-  get otherPlayer() {
-    return this.state.players[1 - this.state.currentPlayer];
-  }
-
+  // ── 權限檢查（P0 #3：所有資料異動皆須通過檢查） ──
   isGuestView() {
     return this.state.account.activeRole === 'guest';
+  }
+
+  canMutateData() {
+    return !this.isGuestView();
   }
 
   canActiveRoleAct() {
@@ -211,16 +227,97 @@ export class GameState {
     return acc.activeRole === expectedRole;
   }
 
+  setReducedMotion(flag) {
+    this.state.settings.reducedMotion = !!flag;
+    this.emit();
+  }
+
+  resetFullGame({ bypassAuth = false } = {}) {
+    if (!bypassAuth && !this.canMutateData()) return false;
+    this.state = this.createInitialState(null, SEASON_CONFIG.startDate);
+    this.emit();
+    return true;
+  }
+
+  monthlySeasonReset({ bypassAuth = false, advanceToNextMonth = false } = {}) {
+    if (!bypassAuth && !this.canMutateData()) return null;
+
+    const p0Worth = this.getNetWorth(0);
+    const p1Worth = this.getNetWorth(1);
+    const curWinner = p0Worth >= p1Worth ? this.state.players[0] : this.state.players[1];
+    const isTie = p0Worth === p1Worth;
+    const record = {
+      seasonId: this.state.seasonId,
+      seasonName: this.state.seasonName,
+      endedDay: this.state.day,
+      champion: isTie ? '雙人平手' : curWinner.name,
+      netWorth: isTie ? p0Worth : Math.max(p0Worth, p1Worth),
+      p0Worth,
+      p1Worth
+    };
+
+    let nextStartDate = this.state.seasonStartDate || SEASON_CONFIG.startDate;
+    if (advanceToNextMonth) {
+      const { year, month } = getDatePartsOffset(nextStartDate, 0);
+      const nextY = month === 12 ? year + 1 : year;
+      const nextM = month === 12 ? 1 : month + 1;
+      nextStartDate = `${nextY}-${String(nextM).padStart(2, '0')}-01`;
+    }
+
+    // 保留：人物等級 / XP、景點印章、角色圖鑑、名人堂、自訂題、設定與帳號狀態
+    const keep = {
+      players: this.state.players.map((p) => ({
+        xp: p.xp,
+        level: p.level,
+        stamps: p.stamps,
+        quizAnswered: p.quizAnswered,
+        datesCount: p.datesCount,
+        passByCount: p.passByCount
+      })),
+      account: this.state.account,
+      settings: this.state.settings,
+      collection: {
+        charactersMet: this.state.collection.charactersMet,
+        hallOfFame: [record, ...this.state.collection.hallOfFame].slice(0, 12)
+      },
+      customQuizzes: this.state.customQuizzes,
+      stats: { totalMoves: this.state.stats.totalMoves }
+    };
+
+    this.state = this.createInitialState(keep, nextStartDate);
+    this.addLog(
+      `賽季結算！「${record.seasonName}」冠軍：${record.champion}（總資產 $${record.netWorth.toLocaleString()}）。等級／經驗／印章／圖鑑／回憶已保留，開啟「${this.state.seasonName}」！`,
+      'gold'
+    );
+    this.emit();
+    return { ...record, nextSeasonName: this.state.seasonName };
+  }
+
+  get priceIndex() {
+    return SEASON_CONFIG.priceIndices[this.state.priceIndexPos] || 1.0;
+  }
+
+  get currentDateString() {
+    return formatDateOffset(this.state.seasonStartDate || SEASON_CONFIG.startDate, this.state.day - 1);
+  }
+
+  get activePlayer() {
+    return this.state.players[this.state.currentPlayer];
+  }
+
+  get otherPlayer() {
+    return this.state.players[1 - this.state.currentPlayer];
+  }
+
   addLog(text, type = 'info') {
     this.state.logs.unshift({ day: this.state.day, text, type });
-    if (this.state.logs.length > 40) this.state.logs.length = 40;
+    if (this.state.logs.length > 60) this.state.logs.length = 60;
   }
 
   rotateQuote(playerIdx) {
     const cfg = PLAYERS_CONFIG[playerIdx];
     const p = this.state.players[playerIdx];
-    const next = cfg.quotes[Math.floor(Math.random() * cfg.quotes.length)];
-    p.quote = next;
+    p.quote = cfg.quotes[Math.floor(Math.random() * cfg.quotes.length)];
   }
 
   awardXp(playerIdx, xpAmount) {
@@ -265,6 +362,7 @@ export class GameState {
   }
 
   setSelectedDiceCount(count) {
+    if (this.isGuestView() || this.state.pendingTurn !== null) return false;
     if (count < 1 || count > 3) return false;
     const p = this.activePlayer;
     if (count === 2 && p.items.dice2 <= 0) return false;
@@ -275,42 +373,251 @@ export class GameState {
   }
 
   /**
-   * 開始擲骰：消耗多骰卡（若選 2 或 3 顆）、扣除該玩家今日剩餘次數 1 次。
+   * 原子化開始一回合（P0 #2 核心）：
+   * 一次決定骰子、移動路徑、更新最終位置、結算「經過起點 / 擦身事件 / 機會 / 新聞 / 過路費」，
+   * 並將待決彈窗佇列寫入 `pendingTurn` 持久化，任何時刻重新整理都能無縫續玩且不重複扣款！
    */
-  rollDice(forcedDice = null) {
-    const p = this.activePlayer;
-    if (p.rollsLeft <= 0) return null;
+  beginTurnRoll(forcedDice = null, opts = {}) {
+    if (this.state.pendingTurn !== null) return null; // 防止重複提交或搶骰
+    if (!opts.bypassLock && !this.canActiveRoleAct()) return null;
+
+    const actorIdx = this.state.currentPlayer;
+    const actor = this.state.players[actorIdx];
+    const other = this.state.players[1 - actorIdx];
+    if (actor.rollsLeft <= 0) return null;
+
     let count = this.state.selectedDiceCount;
     if (forcedDice && Array.isArray(forcedDice)) {
       count = forcedDice.length;
     }
     if (count === 2 && !forcedDice) {
-      if (p.items.dice2 > 0) p.items.dice2 -= 1;
+      if (actor.items.dice2 > 0) actor.items.dice2 -= 1;
       else count = 1;
     } else if (count === 3 && !forcedDice) {
-      if (p.items.dice3 > 0) p.items.dice3 -= 1;
+      if (actor.items.dice3 > 0) actor.items.dice3 -= 1;
       else count = 1;
     }
+
     const dice = forcedDice
       ? forcedDice.slice()
       : Array.from({ length: count }, () => 1 + Math.floor(Math.random() * 6));
     const sum = dice.reduce((a, b) => a + b, 0);
 
-    p.rollsLeft -= 1;
+    const dir = actor.direction; // +1 順時針（廖老師），-1 逆時針（冰冰）
+    const fromPos = actor.pos;
+    const path = [];
+    for (let s = 1; s <= sum; s++) {
+      path.push((fromPos + dir * s + 36 * 4) % 36);
+    }
+    const toPos = path[path.length - 1];
+
+    // 立即寫入擲骰結果與最終位置（重載不會瞬移回原地或吃掉進度）
+    actor.rollsLeft -= 1;
+    actor.pos = toPos;
     this.state.selectedDiceCount = 1;
     this.state.lastDice = dice;
     this.state.lastDiceSum = sum;
+    this.state.lastDiceActor = actorIdx;
     this.state.stats.totalMoves += 1;
-    this.rotateQuote(p.id);
-    this.addLog(`${p.name} 擲出 ${dice.join(' + ')} = ${sum} 步（今日剩 ${p.rollsLeft} 次）`, 'move');
+    this.rotateQuote(actorIdx);
+    this.addLog(
+      `${actor.name}（${actor.directionLabel}）擲出 ${dice.join(' + ')} = ${sum} 步（今日剩 ${actor.rollsLeft}/${PLAYERS_CONFIG[actorIdx].rollsPerDay} 次）`,
+      'move'
+    );
+
+    const stepQueue = [];
+
+    // 1. 經過起點（不含終點格；終點格在停留結算處理）
+    let passedStart = false;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (path[i] === 0) {
+        passedStart = true;
+        break;
+      }
+    }
+    let startBonus = 0;
+    if (passedStart) {
+      startBonus = this.passStartBonus(actorIdx, false);
+      actor.laps = (actor.laps || 0) + 1;
+    }
+
+    // 2. 擦身事件：移動過程中經過對方（不含最後停留格；同次移動最多 1 次）
+    let passEvt = null;
+    for (let i = 0; i < path.length - 1; i++) {
+      if (path[i] === other.pos) {
+        passEvt = this.triggerPassByEvent(opts.forcePassMood || null, opts.forcePassAmount || null, false);
+        stepQueue.push({ kind: 'passBy', event: passEvt, atPos: path[i] });
+        break;
+      }
+    }
+
+    // 3. 同格約會事件（停在對方同一格）
+    if (toPos === other.pos) {
+      const dateEvt = this.pickDateEvent(false);
+      stepQueue.push({ kind: 'date', event: dateEvt, resolved: false });
+    }
+
+    // 4. 依停留格子加入待決結算（一次性經濟效果此刻結算，彈窗只做展示與確認）
+    const landedTile = this.state.tiles[toPos];
+    if (landedTile.type === 'start') {
+      const bonus = this.passStartBonus(actorIdx, false);
+      actor.laps = (actor.laps || 0) + 1;
+      stepQueue.push({
+        kind: 'info',
+        title: '抵達台北車站起點！',
+        character: 'caishen',
+        badge: '環島獎勵',
+        badgeClass: 'badge-gold',
+        body: `恭喜回到台北車站起點！領取環島補助 <strong>+$${bonus.toLocaleString()}</strong> 與 +25 XP。`,
+        floatText: `起點 +$${bonus}`,
+        floatColor: '#FFD43B',
+        yesText: '收下繼續'
+      });
+    } else if (landedTile.type === 'chance') {
+      const res = this.drawChanceCard(actorIdx, false);
+      stepQueue.push({
+        kind: 'card',
+        title: `機會・${res.card.title}`,
+        character: res.card.character,
+        badge: '機會卡',
+        badgeClass: 'badge-green',
+        text: res.card.text,
+        resultText: res.resultText,
+        effect: res.card.effect,
+        yesText: '太棒了'
+      });
+    } else if (landedTile.type === 'news') {
+      const res = this.drawNewsCard(actorIdx, false);
+      stepQueue.push({
+        kind: 'card',
+        title: `新聞・${res.card.title}`,
+        character: res.card.character,
+        badge: '突發新聞',
+        badgeClass: 'badge-blue',
+        text: res.card.text,
+        resultText: res.resultText,
+        effect: res.card.effect,
+        yesText: '知道了'
+      });
+    } else if (landedTile.owner === null) {
+      stepQueue.push({ kind: 'buyLand', tileId: toPos, quizDone: false });
+    } else if (landedTile.owner === actorIdx) {
+      stepQueue.push({ kind: 'ownLand', tileId: toPos, justBought: false });
+    } else {
+      const pay = this.payToll(toPos, actorIdx, false);
+      const ownerName = this.state.players[landedTile.owner].name;
+      stepQueue.push({
+        kind: 'tollPaid',
+        tileId: toPos,
+        pay,
+        ownerName,
+        stageName: BUILDING_STAGES[landedTile.level].name,
+        hasFactory: landedTile.isFactory
+      });
+    }
+
+    const pendingTurn = {
+      turnId: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      actorIdx,
+      direction: dir,
+      dice,
+      sum,
+      fromPos,
+      toPos,
+      path,
+      startBonus,
+      animDone: false,
+      stepQueue,
+      quizState: null
+    };
+
+    this.state.pendingTurn = pendingTurn;
+    this.state.phase = 'moving';
     this.emit();
-    return { dice, sum, playerIdx: p.id };
+    return pendingTurn;
+  }
+
+  markTurnAnimDone() {
+    if (!this.state.pendingTurn) return;
+    this.state.pendingTurn.animDone = true;
+    this.state.phase = 'modal';
+    this.emit();
+  }
+
+  updateCurrentPendingStep(patch) {
+    if (!this.state.pendingTurn || this.state.pendingTurn.stepQueue.length === 0) return;
+    Object.assign(this.state.pendingTurn.stepQueue[0], patch);
+    this.emit();
+  }
+
+  replaceCurrentPendingStep(newStep) {
+    if (!this.state.pendingTurn) return;
+    if (this.state.pendingTurn.stepQueue.length === 0) this.state.pendingTurn.stepQueue.push(newStep);
+    else this.state.pendingTurn.stepQueue[0] = newStep;
+    this.emit();
+  }
+
+  shiftPendingStep() {
+    if (!this.state.pendingTurn) return null;
+    const done = this.state.pendingTurn.stepQueue.shift();
+    this.state.pendingTurn.quizState = null;
+    this.emit();
+    return done;
+  }
+
+  setPendingQuizState(quizState) {
+    if (!this.state.pendingTurn) return;
+    this.state.pendingTurn.quizState = quizState;
+    this.emit();
+  }
+
+  /**
+   * 台灣土狗追趕額外往前推進 N 格（沿該角色方向移動，若停在景點再插入買地／自有／過路費步驟）
+   */
+  applyDogAdvance(steps) {
+    const pt = this.state.pendingTurn;
+    if (!pt) return null;
+    const actorIdx = pt.actorIdx;
+    const actor = this.state.players[actorIdx];
+    const extraPath = [];
+    const fromPos = actor.pos;
+    for (let s = 1; s <= steps; s++) {
+      extraPath.push((fromPos + actor.direction * s + 36 * 4) % 36);
+    }
+    const newPos = extraPath[extraPath.length - 1];
+    actor.pos = newPos;
+    pt.toPos = newPos;
+
+    const tile = this.state.tiles[newPos];
+    if (tile.type === 'land') {
+      if (tile.owner === null) pt.stepQueue.unshift({ kind: 'buyLand', tileId: newPos, quizDone: false });
+      else if (tile.owner === actorIdx) pt.stepQueue.unshift({ kind: 'ownLand', tileId: newPos, justBought: false });
+      else {
+        const pay = this.payToll(newPos, actorIdx, false);
+        pt.stepQueue.unshift({
+          kind: 'tollPaid',
+          tileId: newPos,
+          pay,
+          ownerName: this.state.players[tile.owner].name,
+          stageName: BUILDING_STAGES[tile.level].name,
+          hasFactory: tile.isFactory
+        });
+      }
+    }
+    this.emit();
+    return { fromPos, extraPath, newPos };
+  }
+
+  completePendingTurn() {
+    this.state.pendingTurn = null;
+    this.state.phase = 'idle';
+    return this.endTurn();
   }
 
   /**
    * 擦身事件結算：同次移動最多觸發 1 次；雙方同時結算；扣錢最低到 $0，不觸發破產。
    */
-  triggerPassByEvent(forcedMood = null, forcedAmount = null) {
+  triggerPassByEvent(forcedMood = null, forcedAmount = null, shouldEmit = true) {
     const amounts = [1000, 1500, 2000, 2500, 3000];
     const amt = forcedAmount || amounts[Math.floor(Math.random() * amounts.length)];
     const mood = forcedMood || (Math.random() < 0.5 ? 'happy' : 'quarrel');
@@ -319,11 +626,8 @@ export class GameState {
     const signed = mood === 'happy' ? amt : -amt;
 
     for (const pl of this.state.players) {
-      if (signed >= 0) {
-        pl.money += signed;
-      } else {
-        pl.money = Math.max(0, pl.money + signed); // 最低扣到 $0，絕不破產
-      }
+      if (signed >= 0) pl.money += signed;
+      else pl.money = Math.max(0, pl.money + signed); // 最低扣到 $0，絕不破產
       pl.bankrupt = false;
       pl.passByCount += 1;
     }
@@ -332,25 +636,24 @@ export class GameState {
     this.state.stats.lastPassByEvent = evt;
     const signStr = signed >= 0 ? `+$${amt.toLocaleString()}` : `-$${amt.toLocaleString()}（最低 $0）`;
     this.addLog(`【${tpl.title}】雙人同時 ${signStr}`, mood === 'happy' ? 'good' : 'bad');
-    this.emit();
+    if (shouldEmit) this.emit();
     return evt;
   }
 
-  pickDateEvent() {
+  pickDateEvent(shouldEmit = true) {
     const tpl = DATE_EVENTS[Math.floor(Math.random() * DATE_EVENTS.length)];
-    this.state.players[0].datesCount += 1;
-    this.state.players[1].datesCount += 1;
     this.state.stats.lastDateEvent = tpl;
-    this.emit();
+    if (shouldEmit) this.emit();
     return tpl;
   }
 
   resolveDateOption(option, actorIdx) {
+    if (!this.canMutateData()) return false;
     const actor = this.state.players[actorIdx];
     const other = this.state.players[1 - actorIdx];
-    if (option.selfCost) {
-      actor.money = Math.max(0, actor.money - option.selfCost);
-    }
+    actor.datesCount += 1;
+    other.datesCount += 1;
+    if (option.selfCost) actor.money = Math.max(0, actor.money - option.selfCost);
     if (option.bothMoney) {
       actor.money += option.bothMoney;
       other.money += option.bothMoney;
@@ -365,15 +668,16 @@ export class GameState {
     }
     this.addLog(`【同格約會】${option.desc}`, 'date');
     this.emit();
+    return true;
   }
 
-  passStartBonus(playerIdx) {
+  passStartBonus(playerIdx, shouldEmit = true) {
     const p = this.state.players[playerIdx];
     const bonus = p.level >= 3 ? 2300 : 2000;
     p.money += bonus;
     this.awardXp(playerIdx, 25);
     this.addLog(`${p.name} 經過起點台北車站，領取環島補助 +$${bonus.toLocaleString()}！`, 'gold');
-    this.emit();
+    if (shouldEmit) this.emit();
     return bonus;
   }
 
@@ -397,16 +701,13 @@ export class GameState {
     if (tile.type !== 'land' || tile.owner === null) return 0;
     const stage = BUILDING_STAGES[tile.level] || BUILDING_STAGES[0];
     let toll = tile.price * stage.tollMult * this.priceIndex;
-    if (this.getRegionOwnedCount(tile.owner, tile.region) >= 2) {
-      toll *= 1.2;
-    }
-    if (tile.isFactory) {
-      toll *= FACTORY_CONFIG.tollBonusMult;
-    }
+    if (this.getRegionOwnedCount(tile.owner, tile.region) >= 2) toll *= 1.2;
+    if (tile.isFactory) toll *= FACTORY_CONFIG.tollBonusMult;
     return Math.round(toll / 10) * 10;
   }
 
   buyLand(tileId, buyerIdx) {
+    if (!this.canMutateData()) return false;
     const tile = this.state.tiles[tileId];
     const p = this.state.players[buyerIdx];
     if (!tile || tile.type !== 'land' || tile.owner !== null) return false;
@@ -422,6 +723,7 @@ export class GameState {
   }
 
   upgradeLand(tileId, ownerIdx) {
+    if (!this.canMutateData()) return false;
     const tile = this.state.tiles[tileId];
     const p = this.state.players[ownerIdx];
     if (!tile || tile.owner !== ownerIdx || tile.level >= 5) return false;
@@ -437,6 +739,7 @@ export class GameState {
   }
 
   buildFactory(tileId, ownerIdx) {
+    if (!this.canMutateData()) return false;
     const tile = this.state.tiles[tileId];
     const p = this.state.players[ownerIdx];
     if (!tile || tile.owner !== ownerIdx || tile.isFactory) return false;
@@ -445,12 +748,12 @@ export class GameState {
     p.money -= cost;
     tile.isFactory = true;
     this.awardXp(ownerIdx, 50);
-    this.addLog(`${p.name} 在「${tile.name}」加蓋觀光工廠，每日領股利！`, 'build');
+    this.addLog(`${p.name} 在「${tile.name}」加蓋觀光工廠（-$${cost.toLocaleString()}），每日領股利！`, 'build');
     this.emit();
     return true;
   }
 
-  payToll(tileId, payerIdx) {
+  payToll(tileId, payerIdx, shouldEmit = true) {
     const tile = this.state.tiles[tileId];
     const payer = this.state.players[payerIdx];
     if (!tile || tile.owner === null || tile.owner === payerIdx) return { paid: 0, usedPass: false };
@@ -459,30 +762,30 @@ export class GameState {
     if (payer.items.tollFree > 0) {
       payer.items.tollFree -= 1;
       this.addLog(`${payer.name} 使用「免過路費卡」，省下給 ${owner.name} 的 $${toll.toLocaleString()}！`, 'good');
-      this.emit();
+      if (shouldEmit) this.emit();
       return { paid: 0, usedPass: true, originalToll: toll };
     }
     const actual = Math.min(payer.money, toll);
     payer.money = Math.max(0, payer.money - actual); // 不觸發破產
     owner.money += actual;
     this.addLog(`${payer.name} 支付「${tile.name}」過路費 $${actual.toLocaleString()} 給 ${owner.name}。`, 'bad');
-    this.emit();
+    if (shouldEmit) this.emit();
     return { paid: actual, usedPass: false, originalToll: toll };
   }
 
-  drawChanceCard(playerIdx) {
+  drawChanceCard(playerIdx, shouldEmit = true) {
     const card = CHANCE_CARDS[Math.floor(Math.random() * CHANCE_CARDS.length)];
     this.markCharacterMet(card.character);
     const resultText = this.applyCardEffect(card, playerIdx);
-    this.emit();
+    if (shouldEmit) this.emit();
     return { card, resultText };
   }
 
-  drawNewsCard(playerIdx) {
+  drawNewsCard(playerIdx, shouldEmit = true) {
     const card = NEWS_CARDS[Math.floor(Math.random() * NEWS_CARDS.length)];
     this.markCharacterMet(card.character);
     const resultText = this.applyCardEffect(card, playerIdx);
-    this.emit();
+    if (shouldEmit) this.emit();
     return { card, resultText };
   }
 
@@ -547,15 +850,17 @@ export class GameState {
     return summary;
   }
 
-  getTileQuizzes(tileId) {
+  getTileQuizzes(tileId, filter = 'all') {
     const tile = this.state.tiles[tileId];
     const base = tile?.quizzes ? deepClone(tile.quizzes) : [];
-    const customs = this.isGuestView() ? [] : (this.state.customQuizzes[tileId] || []);
-    return [...base, ...customs];
+    const customs = this.isGuestView() ? [] : deepClone(this.state.customQuizzes[tileId] || []);
+    if (filter === 'demo') return base;
+    if (filter === 'custom') return customs;
+    return [...customs, ...base];
   }
 
   addCustomQuiz(tileId, qObj) {
-    if (this.isGuestView()) return false;
+    if (!this.canMutateData()) return false;
     if (!this.state.customQuizzes[tileId]) this.state.customQuizzes[tileId] = [];
     this.state.customQuizzes[tileId].push({
       q: qObj.q,
@@ -570,6 +875,7 @@ export class GameState {
   }
 
   recordQuizReward(playerIdx, tileId, reward, correct) {
+    if (!this.canMutateData()) return 0;
     const p = this.state.players[playerIdx];
     if (correct) {
       let mult = 1.0;
@@ -589,50 +895,92 @@ export class GameState {
     return 0;
   }
 
+  _rolloverDay() {
+    const prevDate = getDatePartsOffset(this.state.seasonStartDate || SEASON_CONFIG.startDate, this.state.day - 1);
+    this.state.day += 1;
+    const nextDate = getDatePartsOffset(this.state.seasonStartDate || SEASON_CONFIG.startDate, this.state.day - 1);
+
+    this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
+    this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
+
+    // 計算觀光工廠股利明細
+    const prevPriceIndex = this.priceIndex;
+    const dividends = [0, 0];
+    const factoryCounts = [0, 0];
+    for (let i = 0; i < 2; i++) {
+      const facCount = this.state.tiles.filter((t) => t.owner === i && t.isFactory).length;
+      factoryCounts[i] = facCount;
+      if (facCount > 0) {
+        let div = Math.round(facCount * FACTORY_CONFIG.dailyDividendBase * this.priceIndex);
+        if (this.state.players[i].level >= 5) div = Math.round(div * 1.2);
+        this.state.players[i].money += div;
+        dividends[i] = div;
+      }
+    }
+
+    // 每 5 天物價略微波動
+    if (this.state.day % 5 === 0) {
+      const delta = Math.random() < 0.65 ? 1 : -1;
+      this.state.priceIndexPos = Math.max(
+        0,
+        Math.min(SEASON_CONFIG.priceIndices.length - 1, this.state.priceIndexPos + delta)
+      );
+    }
+
+    const divNote =
+      dividends[0] || dividends[1]
+        ? `（工廠股利 廖+$${dividends[0]} / 冰+$${dividends[1]}）`
+        : '';
+    this.addLog(
+      `換日！第 ${this.state.day} 天（${this.currentDateString}），雙人恢復 3/3 次擲骰！${divNote}`,
+      'gold'
+    );
+    this.state.currentPlayer = 0;
+
+    // 跨月自動賽季結算
+    let seasonSummary = null;
+    if (nextDate.month !== prevDate.month || nextDate.year !== prevDate.year) {
+      seasonSummary = this.monthlySeasonReset({ bypassAuth: true, advanceToNextMonth: true });
+    }
+
+    return {
+      newDayTriggered: true,
+      day: this.state.day,
+      dateString: this.currentDateString,
+      factoryCounts,
+      dividends,
+      prevPriceIndex,
+      newPriceIndex: this.priceIndex,
+      seasonSummary
+    };
+  }
+
   /**
-   * 嚴格交替結算回合：
-   * 換另一位玩家骰；若雙方今日剩餘次數都歸 0，則進入隔天並發放觀光工廠股利。
+   * 試玩專用「跳到明天」：訪客或尚有未結算事件時嚴禁執行，避免略過待決流程！
+   */
+  advanceToNextDay() {
+    if (!this.canMutateData()) return { blocked: 'guest' };
+    if (this.state.pendingTurn !== null) return { blocked: 'pendingTurn' };
+    const info = this._rolloverDay();
+    this.emit();
+    return info;
+  }
+
+  /**
+   * 嚴格交替結算回合：雙方今日 3 次皆歸 0 時自動換日並發放工廠股利。
    */
   endTurn() {
     const nextIdx = 1 - this.state.currentPlayer;
-    let newDayTriggered = false;
-    let dividends = [0, 0];
-
     if (this.state.players[0].rollsLeft <= 0 && this.state.players[1].rollsLeft <= 0) {
-      newDayTriggered = true;
-      this.state.day += 1;
-      this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
-      this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
-
-      // 每日觀光工廠股利
-      for (let i = 0; i < 2; i++) {
-        const facCount = this.state.tiles.filter((t) => t.owner === i && t.isFactory).length;
-        if (facCount > 0) {
-          let div = Math.round(facCount * FACTORY_CONFIG.dailyDividendBase * this.priceIndex);
-          if (this.state.players[i].level >= 5) div = Math.round(div * 1.2);
-          this.state.players[i].money += div;
-          dividends[i] = div;
-        }
-      }
-      // 每 5 天物價略微波動
-      if (this.state.day % 5 === 0) {
-        const delta = Math.random() < 0.65 ? 1 : -1;
-        this.state.priceIndexPos = Math.max(
-          0,
-          Math.min(SEASON_CONFIG.priceIndices.length - 1, this.state.priceIndexPos + delta)
-        );
-      }
-      const divNote = (dividends[0] || dividends[1])
-        ? `（工廠股利 廖+$${dividends[0]} / 冰+$${dividends[1]}）`
-        : '';
-      this.addLog(`進入第 ${this.state.day} 天（${this.currentDateString}），雙人恢復 3 次擲骰！${divNote}`, 'gold');
-      this.state.currentPlayer = 0; // 新的一天由廖老師先手
-    } else {
-      this.state.currentPlayer = nextIdx;
+      const dayInfo = this._rolloverDay();
+      this.state.selectedDiceCount = 1;
+      this.emit();
+      return dayInfo;
     }
+    this.state.currentPlayer = nextIdx;
     this.state.selectedDiceCount = 1;
     this.emit();
-    return { newDayTriggered, dividends };
+    return { newDayTriggered: false, dividends: [0, 0], factoryCounts: [0, 0], seasonSummary: null };
   }
 
   getNetWorth(playerIdx) {
@@ -658,24 +1006,32 @@ export class GameState {
   }
 
   setLocalHotseat(flag) {
+    if (!this.canMutateData()) return false;
     this.state.account.localHotseat = !!flag;
     this.emit();
+    return true;
   }
 
   applyBingbingClaim() {
+    if (this.state.account.activeRole !== 'bingbing') return false;
     if (this.state.account.bingbingStatus === 'unclaimed') {
       this.state.account.bingbingStatus = 'pending';
       this.addLog('冰冰送出帳號認領申請，等待廖老師核准一次。', 'info');
       this.emit();
+      return true;
     }
+    return false;
   }
 
   approveBingbingClaim() {
+    if (this.state.account.activeRole !== 'liao') return false;
     if (this.state.account.bingbingStatus === 'pending') {
       this.state.account.bingbingStatus = 'approved';
       this.addLog('廖老師已核准冰冰認領申請！雙人專屬相簿與自訂題權限開啟。', 'good');
       this.emit();
+      return true;
     }
+    return false;
   }
 
   getRegionMeta(region) {
