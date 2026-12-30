@@ -44,7 +44,7 @@ export const PLAYERS_CONFIG = [
     initialItems: { dice2: 2, dice3: 1, tollFree: 1 },
     quotes: [
       '黑色 150 逆時針催下去！從西岸殺過去攔截水泥灰！',
-      '哼，買下熱門夜市收過路費，順便蓋間觀光工廠領股利。',
+      '哼，買下熱門夜市收過路費，順便觀光入股領每日股利。',
       '面對面擦身或同格約會，記得分我一口小吃喔～',
       '這把多骰卡開下去，一口氣跑贏順時針！'
     ]
@@ -64,8 +64,9 @@ export const FACTORY_CONFIG = {
   costRatio: 0.85,
   dailyDividendBase: 600,
   tollBonusMult: 1.25,
-  label: '觀光工廠',
-  desc: '每日結算固定發放觀光工廠股利 $600 × 物價指數！'
+  label: '觀光入股',
+  shortLabel: '入股',
+  desc: '不佔建築空地！入股在地觀光商號，每日結算固定發放股利 $600 × 物價指數，並帶動過路費 +25%（可與升級建築或大型地標並存）！'
 };
 
 export const GRAND_BUILDINGS_CONFIG = {
@@ -124,7 +125,7 @@ export const LEVEL_THRESHOLDS = [
   { level: 2, xp: 100, title: '在地旅人', perk: '答題獎金 +10%' },
   { level: 3, xp: 240, title: '夜市美食家', perk: '起點旅費 +$300' },
   { level: 4, xp: 420, title: '台灣地產王', perk: '答題獎金 +20%' },
-  { level: 5, xp: 650, title: '環島大富翁', perk: '工廠股利 +20%' }
+  { level: 5, xp: 650, title: '環島大富翁', perk: '觀光股利 +20%' }
 ];
 
 export const SEASON_CONFIG = {

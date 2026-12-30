@@ -26,7 +26,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 1, name: '中正紀念堂', shortName: '中正堂', region: 'north', type: 'land',
-    x: 1065, y: 119, hx: 1086, hy: 162, price: 3200, level: 0, isFactory: false, owner: null,
+    x: 1065, y: 119, hx: 1086, hy: 204, labelDir: [-0.25, -0.97], price: 3200, level: 0, isFactory: false, owner: null,
     desc: '藍頂白牆的宏偉廣場，兩廳院藝文氣息滿滿。',
     quizzes: [
       { q: '中正紀念堂廣場兩側的表演場館合稱為什麼？', options: ['兩廳院', '小巨蛋', '松菸館'], answer: 0, reward: 500, fact: '國家戲劇院與國家音樂廳合稱「國家兩廳院」。' },
@@ -36,7 +36,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 2, name: '台北101', shortName: '台北101', region: 'north', type: 'land',
-    x: 1131, y: 121, hx: 1102, hy: 214, price: 4200, level: 0, isFactory: false, owner: null,
+    x: 1131, y: 121, hx: 1138, hy: 226, labelDir: [0.05, -1.0], price: 4200, level: 0, isFactory: false, owner: null,
     desc: '台北指標摩天樓，跨年煙火與觀景台必訪地標。',
     quizzes: [
       { q: '台北101大樓含塔尖的總高度約為多少公尺？', options: ['388 公尺', '508 公尺', '620 公尺'], answer: 1, reward: 600, fact: '台北101總高 508 公尺，曾為世界最高大樓！' },
@@ -47,7 +47,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 3, name: '基隆廟口夜市', shortName: '基隆廟口', region: 'north', type: 'land',
-    x: 1196, y: 126, hx: 1196, hy: 174, price: 2200, level: 0, isFactory: false, owner: null,
+    x: 1196, y: 126, hx: 1205, hy: 194, labelDir: [0.35, -0.94], price: 2200, level: 0, isFactory: false, owner: null,
     desc: '整排黃燈籠照亮港都夜空，鼎邊趖、營養三明治超誘人。',
     quizzes: [
       { q: '基隆廟口最具標誌性的街景裝飾是什麼？', options: ['成排黃燈籠', '紅色鳥居', '彩色風車'], answer: 0, reward: 450, fact: '整排印著攤位編號與菜名的黃色燈籠是基隆廟口經典風景。' },
@@ -57,7 +57,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 4, name: '九份老街', shortName: '九份老街', region: 'north', type: 'land',
-    x: 1259, y: 141, hx: 1236, hy: 184, price: 2800, level: 0, isFactory: false, owner: null,
+    x: 1259, y: 141, hx: 1244, hy: 208, labelDir: [0.78, -0.62], price: 2800, level: 0, isFactory: false, owner: null,
     desc: '山城紅燈籠與海景階梯，芋圓配熱茶超療癒。',
     quizzes: [
       { q: '九份早年是因為開採什麼礦產而繁榮起來？', options: ['金礦', '鑽石', '硫磺'], answer: 0, reward: 500, fact: '九份曾是北台灣最知名的黃金礦山城。' },
@@ -124,7 +124,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 11, name: '七星潭', shortName: '七星潭', region: 'east', type: 'land',
-    x: 1047, y: 453, hx: 1012, hy: 432, price: 2300, level: 0, isFactory: false, owner: null,
+    x: 1047, y: 453, hx: 1020, hy: 430, price: 2300, level: 0, isFactory: false, owner: null,
     desc: '月牙形礫石海灣，聽浪聲疊石頭超級放空。',
     quizzes: [
       { q: '花蓮七星潭其實屬於什麼地形景觀？', options: ['礫石海灣', '高山湖泊', '珊瑚潟湖'], answer: 0, reward: 450, fact: '名字有「潭」，其實是面朝太平洋的美麗月牙海灣！' },
@@ -206,7 +206,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 20, name: '鵝鑾鼻燈塔', shortName: '鵝鑾鼻', region: 'south', type: 'land',
-    x: 543, y: 745, hx: 548, hy: 706, price: 2800, level: 0, isFactory: false, owner: null,
+    x: 543, y: 745, hx: 562, hy: 704, labelDir: [0.85, 0.52], price: 2800, level: 0, isFactory: false, owner: null,
     desc: '台灣最南端純白燈塔，藍天碧草配無敵海景。',
     quizzes: [
       { q: '鵝鑾鼻燈塔最著名的歷史特色是什麼？', options: ['全台光力最強的武裝燈塔', '全台最高木造燈塔', '全台唯一黑色燈塔'], answer: 0, reward: 500, fact: '素有「東亞之光」美譽，早期設有防禦圍牆與槍眼。' },
@@ -221,7 +221,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 22, name: '駁二藝術特區', shortName: '駁二特區', region: 'south', type: 'land',
-    x: 436, y: 674, hx: 450, hy: 636, price: 2900, level: 0, isFactory: false, owner: null,
+    x: 436, y: 674, hx: 434, hy: 640, labelDir: [-0.72, 0.69], price: 2900, level: 0, isFactory: false, owner: null,
     desc: '老倉庫化身港口文創聚落，大港橋旋轉超吸睛。',
     quizzes: [
       { q: '駁二藝術特區的前身是什麼建築？', options: ['港口倉庫群', '糖廠宿舍', '軍事碉堡'], answer: 0, reward: 500, fact: '由高雄港第二號接駁碼頭的舊倉庫改造而成！' },
@@ -231,7 +231,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 23, name: '高雄龍虎塔', shortName: '龍虎塔', region: 'south', type: 'land',
-    x: 403, y: 617, hx: 446, hy: 584, price: 3200, level: 0, isFactory: false, owner: null,
+    x: 403, y: 617, hx: 430, hy: 594, labelDir: [-0.92, 0.38], price: 3200, level: 0, isFactory: false, owner: null,
     desc: '蓮池潭七層雙塔，「龍口進、虎口出」趨吉避凶。',
     quizzes: [
       { q: '參觀高雄龍虎塔的傳統開運口訣是什麼？', options: ['龍口進、虎口出', '虎口進、龍口出', '左進右出'], answer: 0, reward: 500, fact: '「入龍喉、出虎口」象徵消災解厄、好運連連！' },
@@ -243,7 +243,7 @@ export const INITIAL_BOARD_TILES = [
   // ── 24..28 雲嘉南（安平 → 台南赤崁樓 → 花園夜市 → 阿里山） ──
   {
     id: 24, name: '安平古堡', shortName: '安平古堡', region: 'west', type: 'land',
-    x: 402, y: 552, hx: 446, hy: 538, price: 2800, level: 0, isFactory: false, owner: null,
+    x: 402, y: 552, hx: 436, hy: 556, labelDir: [-0.98, 0.18], price: 2800, level: 0, isFactory: false, owner: null,
     desc: '紅牆樹屋配蝦餅蜜餞，見證台灣最早的海港貿易。',
     quizzes: [
       { q: '安平古堡原名「熱蘭遮城」，是哪一國人所建？', options: ['荷蘭人', '西班牙人', '英國人'], answer: 0, reward: 500, fact: '1624 年荷蘭東印度公司建造熱蘭遮城作為貿易據點。' },
@@ -253,7 +253,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 25, name: '台南赤崁樓', shortName: '赤崁樓', region: 'west', type: 'land',
-    x: 406, y: 487, hx: 444, hy: 486, price: 3300, level: 0, isFactory: false, owner: null,
+    x: 406, y: 487, hx: 440, hy: 462, labelDir: [-0.98, -0.18], price: 3300, level: 0, isFactory: false, owner: null,
     desc: '府城百年歷史古蹟，紅磚漢式樓閣超好拍。',
     quizzes: [
       { q: '台南赤崁樓在荷治時期被稱為什麼？', options: ['普羅民遮城', '熱蘭遮城', '聖多明哥城'], answer: 0, reward: 550, fact: '熱蘭遮城是安平古堡，普羅民遮城則是赤崁樓！' },
@@ -263,7 +263,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 26, name: '花園夜市', shortName: '花園夜市', region: 'west', type: 'land',
-    x: 426, y: 427, hx: 462, hy: 446, price: 2400, level: 0, isFactory: false, owner: null,
+    x: 426, y: 427, hx: 486, hy: 444, labelDir: [-0.92, -0.39], price: 2400, level: 0, isFactory: false, owner: null,
     desc: '「大大武花大武花」經典口訣，旗海攤位超壯觀。',
     quizzes: [
       { q: '台南夜市口訣「大大武花大武花」中，「花」代表哪幾天營業？', options: ['四、六、日', '一、三、五', '每天'], answer: 0, reward: 500, fact: '花園夜市在週四、週六、週日營業！' },
@@ -273,7 +273,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 27, name: '阿里山神木', shortName: '阿里山', region: 'west', type: 'land',
-    x: 474, y: 384, hx: 506, hy: 414, price: 3600, level: 0, isFactory: false, owner: null,
+    x: 474, y: 384, hx: 522, hy: 416, labelDir: [-0.82, -0.57], price: 3600, level: 0, isFactory: false, owner: null,
     desc: '紅色森林小火車穿越雲海，五奇景色一次收藏。',
     quizzes: [
       { q: '阿里山「五奇」包含日出、雲海、晚霞、森林與什麼？', options: ['鐵道', '溫泉', '冰川'], answer: 0, reward: 550, fact: '阿里山林業鐵路是世界少見的登山窄軌火車！' },
@@ -290,7 +290,7 @@ export const INITIAL_BOARD_TILES = [
   // ── 29..32 中彰投（日月潭 → 台中公園湖心亭 → 逢甲夜市） ──
   {
     id: 29, name: '日月潭', shortName: '日月潭', region: 'central', type: 'land',
-    x: 587, y: 318, hx: 604, hy: 356, price: 3800, level: 0, isFactory: false, owner: null,
+    x: 587, y: 318, hx: 598, hy: 374, labelDir: [-0.72, -0.69], price: 3800, level: 0, isFactory: false, owner: null,
     desc: '碧綠湖面環山倒影，阿薩姆紅茶與環湖車道超浪漫。',
     quizzes: [
       { q: '日月潭湖中央把潭面分成「日」與「月」的小島叫什麼？', options: ['拉魯島', '綠島', '龜山島'], answer: 0, reward: 550, fact: '拉魯島是邵族祖靈聖地，也是日月潭的地理中心。' },
@@ -300,7 +300,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 30, name: '台中公園湖心亭', shortName: '湖心亭', region: 'central', type: 'land',
-    x: 644, y: 286, hx: 632, hy: 326, price: 3100, level: 0, isFactory: false, owner: null,
+    x: 644, y: 286, hx: 622, hy: 334, labelDir: [-0.62, -0.78], price: 3100, level: 0, isFactory: false, owner: null,
     desc: '紅頂白亭倒映日月湖面，百年歷史的台中代表地標。',
     quizzes: [
       { q: '台中公園湖心亭最初是為了慶祝哪項建設全線通車而建？', options: ['台灣縱貫鐵路', '高速鐵路', '台中捷運'], answer: 0, reward: 550, fact: '1908 年台灣縱貫鐵路全線通車時興建，至今已逾百年！' },
@@ -310,7 +310,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 31, name: '逢甲夜市', shortName: '逢甲夜市', region: 'central', type: 'land',
-    x: 701, y: 255, hx: 718, hy: 290, price: 2900, level: 0, isFactory: false, owner: null,
+    x: 701, y: 255, hx: 776, hy: 300, labelDir: [-0.55, -0.83], price: 2900, level: 0, isFactory: false, owner: null,
     desc: '創意小吃發源地，明倫蛋餅、地瓜球一路排不停。',
     quizzes: [
       { q: '哪一個大學商圈催生了全台灣最知名的夜市之一「逢甲夜市」？', options: ['逢甲大學', '成功大學', '清華大學'], answer: 0, reward: 450, fact: '許多台灣爆紅的創意夜市小吃都是從逢甲發跡！' },
@@ -327,7 +327,7 @@ export const INITIAL_BOARD_TILES = [
   // ── 33..35 新竹 → 桃園大溪 → 淡水老街回台北 ──
   {
     id: 33, name: '新竹城隍廟', shortName: '新竹城隍', region: 'north', type: 'land',
-    x: 821, y: 201, hx: 838, hy: 236, price: 2600, level: 0, isFactory: false, owner: null,
+    x: 821, y: 201, hx: 862, hy: 244, labelDir: [-0.45, -0.89], price: 2600, level: 0, isFactory: false, owner: null,
     desc: '百年古廟前小吃聚集，貢丸米粉配風城晚風剛剛好。',
     quizzes: [
       { q: '提到新竹城隍廟口美食，最有名的經典組合是？', options: ['貢丸與米粉', '雞排與珍奶', '蚵仔煎與豆花'], answer: 0, reward: 450, fact: '強勁九降風造就了彈牙香醇的新竹米粉！' },
@@ -337,7 +337,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 34, name: '大溪老街', shortName: '大溪老街', region: 'north', type: 'land',
-    x: 880, y: 173, hx: 898, hy: 208, price: 2400, level: 0, isFactory: false, owner: null,
+    x: 880, y: 173, hx: 908, hy: 222, labelDir: [-0.42, -0.91], price: 2400, level: 0, isFactory: false, owner: null,
     desc: '巴洛克雕花牌樓超迷人，現滷大溪豆干一定要帶一份。',
     quizzes: [
       { q: '大溪老街最具建築特色的立面風格是什麼？', options: ['巴洛克式雕花牌樓', '玻璃帷幕', '日式木屋'], answer: 0, reward: 500, fact: '和平老街兩排精雕細琢的牌樓訴說著昔日商貿榮景。' },
@@ -347,7 +347,7 @@ export const INITIAL_BOARD_TILES = [
   },
   {
     id: 35, name: '淡水老街', shortName: '淡水老街', region: 'north', type: 'land',
-    x: 938, y: 143, hx: 952, hy: 188, price: 2600, level: 0, isFactory: false, owner: null,
+    x: 938, y: 143, hx: 950, hy: 196, labelDir: [-0.38, -0.92], price: 2600, level: 0, isFactory: false, owner: null,
     desc: '河岸夕陽配阿給與魚丸湯，散步騎車都很愜意。',
     quizzes: [
       { q: '以下哪一種是淡水最具代表性的必吃小吃？', options: ['淡水阿給', '棺材板', '貢糖'], answer: 0, reward: 450, fact: '阿給源自日文「油豆腐」，內塞冬粉再淋上特製醬料！' },

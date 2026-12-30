@@ -961,7 +961,7 @@ export class GameState {
     p.money -= cost;
     tile.isFactory = true;
     this.awardXp(ownerIdx, 50);
-    this.addLog(`${p.name} 在「${tile.name}」加蓋觀光工廠（-$${cost.toLocaleString()}），每日領股利！`, 'build');
+    this.addLog(`${p.name} 在「${tile.name}」完成觀光入股（-$${cost.toLocaleString()}），每日領取股利！`, 'build');
     this.emit();
     return true;
   }
@@ -1173,7 +1173,7 @@ export class GameState {
 
     const divNote =
       dividends[0] || dividends[1]
-        ? `（工廠股利 廖+$${dividends[0]} / 冰+$${dividends[1]}）`
+        ? `（觀光股利 廖+$${dividends[0]} / 冰+$${dividends[1]}）`
         : '';
     const grandNote =
       grandRevenue[0] || grandRevenue[1]

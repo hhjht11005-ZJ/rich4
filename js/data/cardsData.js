@@ -116,7 +116,7 @@ export const NEWS_CARDS = [
   },
   {
     id: 'nw_5', character: 'caishen', title: '觀光大旺季・物價上漲',
-    text: '連假訂房大爆滿！全台物價指數提高一級，所有過路費與工廠股利跟著飆升！',
+    text: '連假訂房大爆滿！全台物價指數提高一級，所有過路費與觀光股利跟著飆升！',
     effect: { type: 'priceIndex', delta: 1 }
   },
   {

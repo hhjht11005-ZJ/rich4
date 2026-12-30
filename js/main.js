@@ -17,7 +17,6 @@ const DEFAULT_ASSET_SRCS = {
     'assets/buildings/b5.png'
   ],
   specialBuildings: {
-    factory: 'assets/buildings/factory.png',
     mall: 'assets/buildings/mall.png',
     museum: 'assets/buildings/museum.png',
     park: 'assets/buildings/park.png'

@@ -1251,12 +1251,18 @@ body {
 }
 
 .build-strip.build-strip-special {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .build-card.build-card-special {
   border: 2px solid var(--go-orange);
   background: linear-gradient(180deg, #fffdf3, #fff0c4);
+}
+
+@media (max-width: 420px) {
+  .build-strip.build-strip-special {
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  }
 }
 
 .quote-box {

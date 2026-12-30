@@ -539,15 +539,15 @@ export class UIController {
           this.showToast(`「${tile.name}」已升級為 Lv${tile.level} ${BUILDING_STAGES[tile.level].name}！`);
         }
       } else if (action === 'factory') {
-        // P0 #1 徹底修正：買地後「蓋工廠」分支現在確實扣款、立體呈現、寫紀錄！
+        // P0 #1 保留既有 factory 分支與數值，概念解耦為不佔地「觀光入股（每日股利）」
         if (this.game.buildFactory(tile.id, actorIdx)) {
           audioFx.playBuild();
           this.renderer.triggerBuildPop(tile.id);
-          this.renderer.spawnFloatingText(tile.hx, tile.hy, '觀光工廠！', '#F5821F');
-          this.renderer.spawnSparkles(tile.hx, tile.hy, '#F5821F', 14);
-          this.showToast(`「${tile.name}」觀光工廠落成！每日結算發股利。`);
+          this.renderer.spawnFloatingText(tile.x, tile.y, '觀光入股！', '#FFD43B');
+          this.renderer.spawnSparkles(tile.x, tile.y, '#FFD43B', 14);
+          this.showToast(`「${tile.name}」觀光入股完成！每日結算固定發股利。`);
         } else {
-          this.showToast('現金不足或已蓋觀光工廠！');
+          this.showToast('現金不足或已完成觀光入股！');
         }
       } else if (action === 'grand') {
         const picked = await this.showGrandBuildPickerDialog(tile, actor, grandCtx);
@@ -634,7 +634,7 @@ export class UIController {
       } else {
         audioFx.playQuarrel();
         this.renderer.spawnFloatingText(tile.x, tile.y, `-$${step.pay.paid}`, '#FF6B6B');
-        const venue = step.grandName ? `大型地標「${step.grandName}」` : `「${step.stageName}${step.hasFactory ? ' + 觀光工廠' : ''}」`;
+        const venue = step.grandName ? `大型地標「${step.grandName}」` : `「${step.stageName}${step.hasFactory ? ' + 觀光入股' : ''}」`;
         const goQuiz = await this.showConfirmDialog({
           title: `過路費・${tile.name}`,
           sprite: this.assetSrcs.characters.villain,
@@ -792,7 +792,9 @@ export class UIController {
       const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
       const names = gb.tileIds.map((id) => this.game.state.tiles[id].shortName).join('＋');
       const upCost = this.game.getGrandUpgradeCost(gb.id);
+      const facCost = this.game.getFactoryCost(tile);
       const canUp = gb.level < cfg.maxLevel && actor.money >= upCost;
+      const canFac = !tile.isFactory && actor.money >= facCost;
       const canExpand = grandCtx.canExpandToPark && actor.money >= grandCtx.costs.expandPark;
       const expandNames = grandCtx.expandTileIds
         ? grandCtx.expandTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋')
@@ -809,8 +811,9 @@ export class UIController {
             <img class="modal-building" src="${this.assetSrcs.specialBuildings[gb.type]}" alt="${cfg.name}" />
             <div class="dialog-copy">
               <div class="meta-line">整合景點：<strong>${names}</strong></div>
-              <div class="meta-line">目前過路費：<strong class="gold-num">$${this.game.getTollAmount(tile).toLocaleString()}</strong></div>
+              <div class="meta-line">目前過路費：<strong class="gold-num">$${this.game.getTollAmount(tile).toLocaleString()}</strong>${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
               <p class="sub-hint">${cfg.desc}</p>
+              ${!tile.isFactory ? `<p class="sub-hint">也可對此地段「觀光入股」（$${facCost.toLocaleString()}，不佔建築空間），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +25%！</p>` : ''}
               ${gb.level < cfg.maxLevel
                 ? `<div class="meta-line">升級至 Lv${gb.level + 1}：<strong>$${upCost.toLocaleString()}</strong></div>`
                 : `<div class="meta-line">已達最高 <strong>Lv${cfg.maxLevel}</strong>！</div>`}
@@ -821,6 +824,7 @@ export class UIController {
           </div>
           <div class="wood-actions">
             ${gb.level < cfg.maxLevel ? `<button class="btn-yes" data-val="upgradeGrand" ${canUp ? '' : 'disabled'}>升級 Lv${gb.level + 1}</button>` : ''}
+            ${!tile.isFactory ? `<button class="btn-sub" data-val="factory" ${canFac ? '' : 'disabled'}>觀光入股</button>` : ''}
             ${grandCtx.canExpandToPark ? `<button class="btn-sub" data-val="expandPark" ${canExpand ? '' : 'disabled'}>擴建遊樂園</button>` : ''}
             ${!justBought ? `<button class="btn-sub" data-val="quiz">景點答題</button>` : ''}
             <button class="btn-no" data-val="skip">先不用</button>
@@ -837,10 +841,7 @@ export class UIController {
     const canUp = tile.level < 5 && actor.money >= upCost;
     const canFac = !tile.isFactory && actor.money >= facCost;
     const canGrand = Boolean(grandCtx.pairTileIds || grandCtx.tripleTileIds || grandCtx.canExpandToPark);
-    const previewSrc =
-      tile.level === 0 && tile.isFactory
-        ? this.assetSrcs.specialBuildings.factory
-        : this.assetSrcs.buildings[previewIdx];
+    const previewSrc = this.assetSrcs.buildings[previewIdx];
 
     let grandHintHtml = '';
     if (grandCtx.tripleTileIds) {
@@ -867,14 +868,14 @@ export class UIController {
             ${tile.level < 5
               ? `<div class="meta-line">升級目標：<strong>Lv${nextLv} ${nextStage.name}</strong>（$${upCost.toLocaleString()}）</div>`
               : `<div class="meta-line">已達最高 <strong>Lv5 黃金摩天大樓</strong>！</div>`}
-            <div class="meta-line">目前過路費：$${this.game.getTollAmount(tile).toLocaleString()}${tile.isFactory ? '（含觀光工廠）' : ''}</div>
-            ${!tile.isFactory ? `<p class="sub-hint">也可直接加蓋「觀光工廠」（$${facCost.toLocaleString()}），每日結算發股利！</p>` : ''}
+            <div class="meta-line">目前過路費：$${this.game.getTollAmount(tile).toLocaleString()}${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
+            ${!tile.isFactory ? `<p class="sub-hint">也可選擇「觀光入股」（$${facCost.toLocaleString()}，不佔建築空地），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +25%！</p>` : ''}
             ${grandHintHtml}
           </div>
         </div>
         <div class="wood-actions">
           ${tile.level < 5 ? `<button class="btn-yes" data-val="upgrade" ${canUp ? '' : 'disabled'}>升級 Lv${nextLv}</button>` : ''}
-          ${!tile.isFactory ? `<button class="btn-sub" data-val="factory" ${canFac ? '' : 'disabled'}>蓋工廠</button>` : ''}
+          ${!tile.isFactory ? `<button class="btn-sub" data-val="factory" ${canFac ? '' : 'disabled'}>觀光入股</button>` : ''}
           ${canGrand ? `<button class="btn-grand" data-val="grand">蓋大型建築</button>` : ''}
           ${!justBought ? `<button class="btn-sub" data-val="quiz">景點答題</button>` : ''}
           <button class="btn-no" data-val="skip">先不用</button>
@@ -981,8 +982,8 @@ export class UIController {
       body: `
         <p>雙人今日擲骰次數已恢復為 <strong>3/3 次</strong>！（物價指數 ×${info.prevPriceIndex.toFixed(1)} → ×${info.newPriceIndex.toFixed(1)}）</p>
         <div class="effect-pill">
-          廖老師：${info.factoryCounts[0]} 座工廠，股利 +$${info.dividends[0].toLocaleString()}<br/>
-          冰冰：${info.factoryCounts[1]} 座工廠，股利 +$${info.dividends[1].toLocaleString()}
+          廖老師：${info.factoryCounts[0]} 筆觀光入股，股利 +$${info.dividends[0].toLocaleString()}<br/>
+          冰冰：${info.factoryCounts[1]} 筆觀光入股，股利 +$${info.dividends[1].toLocaleString()}
         </div>
         ${hasGrand ? `
           <div class="effect-pill" style="margin-top:6px">
@@ -1033,10 +1034,8 @@ export class UIController {
     let artHtml;
     if (gb) {
       artHtml = `<img class="modal-building" src="${this.assetSrcs.specialBuildings[gb.type]}" alt="${gbCfg.name}" />`;
-    } else if (tile.type === 'land' && tile.level === 0 && !tile.isFactory) {
+    } else if (tile.type === 'land' && tile.level === 0) {
       artHtml = this.renderEmptyPlotArt();
-    } else if (tile.type === 'land' && tile.level === 0 && tile.isFactory) {
-      artHtml = `<img class="modal-building" src="${this.assetSrcs.specialBuildings.factory}" alt="觀光工廠" />`;
     } else if (tile.type === 'land') {
       const idx = Math.max(0, Math.min(4, (tile.level || 1) - 1));
       artHtml = `<img class="modal-building" src="${this.assetSrcs.buildings[idx]}" alt="${tile.name}" />`;
@@ -1070,8 +1069,9 @@ export class UIController {
               </div>
             ` : ''}
             ${tile.type === 'land' ? `
-              <div class="meta-line">地價：$${tile.price.toLocaleString()} · 目前：${gbCfg ? `${gbCfg.shortName} Lv${gb.level}` : `Lv${tile.level} ${BUILDING_STAGES[tile.level].name}`}${tile.isFactory ? ' + 觀光工廠' : ''}</div>
+              <div class="meta-line">地價：$${tile.price.toLocaleString()} · 目前：${gbCfg ? `${gbCfg.shortName} Lv${gb.level}` : `Lv${tile.level} ${BUILDING_STAGES[tile.level].name}`}${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
               <div class="meta-line">過路費：$${this.game.getTollAmount(tile).toLocaleString()}（${gbCfg ? '大型地標加乘' : region.bonusText}）</div>
+              ${tile.isFactory ? `<div class="meta-line">觀光入股：每日股利 +$${FACTORY_CONFIG.dailyDividendBase} × 物價，過路費 +25%</div>` : ''}
             ` : ''}
             ${tile.photoQuizSlot && !isGuest ? `
               <div class="private-slot">
@@ -1134,7 +1134,7 @@ export class UIController {
             const tagTxt = t.type !== 'land'
               ? (t.type === 'start' ? '起點' : t.type === 'chance' ? '機會' : '新聞')
               : owner
-                ? (gbCfg ? `${owner.shortName} ${gbCfg.shortName}L${gb.level}` : `${owner.shortName} Lv${t.level}${t.isFactory ? '廠' : ''}`)
+                ? (gbCfg ? `${owner.shortName} ${gbCfg.shortName}L${gb.level}${t.isFactory ? '★' : ''}` : `${owner.shortName} Lv${t.level}${t.isFactory ? '★' : ''}`)
                 : 'ON SALE';
             const meta = t.type === 'land'
               ? (owner ? `過路費 $${this.game.getTollAmount(t)}` : `地價 $${t.price.toLocaleString()}`)
@@ -1345,7 +1345,7 @@ export class UIController {
           <div class="meta-line">載具：${p.vehicleLabel}</div>
           <div class="meta-line">道具：雙骰卡 ×${p.items.dice2} · 三骰卡 ×${p.items.dice3} · 免過路費 ×${p.items.tollFree}</div>
           <div class="meta-line">目前技能加成：${lvInfo.perk}</div>
-          <div class="meta-line">擁有景點（${landList.length}）：${landList.map((t) => `${t.shortName}${t.isFactory ? '(廠)' : ''}`).join('、') || '尚無'}</div>
+          <div class="meta-line">擁有景點（${landList.length}）：${landList.map((t) => `${t.shortName}${t.isFactory ? '(★)' : ''}`).join('、') || '尚無'}</div>
         </div>
         <div class="wood-actions">
           <button class="btn-yes" data-val="close">關閉</button>
@@ -1418,13 +1418,8 @@ export class UIController {
                 <small>租金 ×${st.tollMult}</small>
               </div>`)
             .join('')}</div>
-          <div class="build-section-title" style="margin-top:10px">觀光工廠與連續地段大型建築</div>
+          <div class="build-section-title" style="margin-top:10px">連續地段大型特殊建築（2連／3連整合）</div>
           <div class="build-strip build-strip-special">
-            <div class="build-card build-card-special">
-              <img src="${this.assetSrcs.specialBuildings.factory}" alt="觀光工廠" />
-              <strong>觀光工廠</strong>
-              <small>單格加蓋・每日股利 $${FACTORY_CONFIG.dailyDividendBase}</small>
-            </div>
             ${Object.values(GRAND_BUILDINGS_CONFIG)
               .map((cfg) => `
                 <div class="build-card build-card-special">
@@ -1433,6 +1428,9 @@ export class UIController {
                   <small>連續 ${cfg.requiredTiles} 格・最高 Lv${cfg.maxLevel}</small>
                 </div>`)
               .join('')}
+          </div>
+          <div class="effect-pill" style="margin-top:8px">
+            <strong>觀光入股（每日股利）</strong>：不佔建築空地！買地後可隨時投資入股，每日換日領 <strong>$${FACTORY_CONFIG.dailyDividendBase} × 物價指數</strong> 固定股利並享過路費 <strong>+25%</strong>（可與一般建築或大型地標並存，於道路圓盤右下角以金色 <strong>$</strong> 標記）。
           </div>
         `;
       } else {
@@ -1493,7 +1491,7 @@ export class UIController {
           <input type="checkbox" id="acc-hotseat" ${acc.localHotseat ? 'checked' : ''} ${isGuest ? 'disabled' : ''} />
           本機雙人試玩模式（允許同一裝置交替操作兩位玩家）
         </label>
-        <p class="sub-hint">訪客模式已嚴格封鎖擲骰、購買、蓋廠、賽季重置、全部重來、跳到明天，並隱藏私人照片與自訂題。正式雙手機雲端同步將於階段二串接。</p>
+        <p class="sub-hint">訪客模式已嚴格封鎖擲骰、購買、觀光入股、賽季重置、全部重來、跳到明天，並隱藏私人照片與自訂題。正式雙手機雲端同步將於階段二串接。</p>
       </div>
       <div class="wood-actions">
         <button class="btn-yes" id="acc-close">完成</button>
