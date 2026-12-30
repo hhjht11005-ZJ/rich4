@@ -3,6 +3,7 @@
  * 載入所有圖像資源後才隱藏載入提示，避免假進度與跳動；若有未結算 `pendingTurn` 自動續玩！
  */
 import { GameState } from './engine/gameState.js';
+import { audioFx } from './engine/audioFx.js';
 import { BoardRenderer } from './render/boardRenderer.js';
 import { UIController } from './render/uiController.js';
 
@@ -72,6 +73,7 @@ async function boot() {
     if (ui) ui.openTileInspector(tile);
   });
   ui = new UIController(game, renderer, srcs);
+  audioFx.bindAutoStart();
   renderer.start();
 
   // 隱藏載入遮罩（此時所有圖像與狀態已就緒，無假進度）
@@ -84,7 +86,8 @@ async function boot() {
     game,
     renderer,
     ui,
-    assets: loadedAssets
+    assets: loadedAssets,
+    audioFx
   };
 
   // 若先前在待決事件／購地／答題期間重新整理，立即恢復原流程（P0 #2）

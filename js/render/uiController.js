@@ -32,6 +32,7 @@ export class UIController {
       camBtn: document.getElementById('btn-camera'),
       camBtnM: document.getElementById('btn-camera-m'),
       motionBtn: document.getElementById('btn-motion'),
+      bgmBtn: document.getElementById('btn-bgm'),
       muteBtn: document.getElementById('btn-mute'),
       goBtn: document.getElementById('btn-go'),
       diceResult: document.getElementById('dice-result'),
@@ -75,10 +76,16 @@ export class UIController {
       this.showToast(next ? '已開啟：減少動畫' : '已恢復：標準動畫');
     });
 
+    this.el.bgmBtn?.addEventListener('click', () => {
+      const on = audioFx.toggleBgm();
+      this.updateHUD();
+      this.showToast(on ? '已開啟背景音樂（大富翁風格）' : '已關閉背景音樂');
+    });
+
     this.el.muteBtn?.addEventListener('click', () => {
       const m = audioFx.toggleMute();
-      this.el.muteBtn.textContent = m ? '靜音中' : '音效';
-      this.el.muteBtn.classList.toggle('is-muted', m);
+      this.updateHUD();
+      this.showToast(m ? '已靜音遊戲音效' : '已開啟遊戲音效');
     });
 
     this.el.diceBtns.forEach((btn) => {
@@ -87,6 +94,8 @@ export class UIController {
         const cnt = Number(btn.dataset.dice);
         if (!this.game.setSelectedDiceCount(cnt)) {
           this.showToast(cnt === 2 ? '雙骰卡不足！' : '三骰卡不足！');
+        } else {
+          audioFx.playUiClick();
         }
       });
     });
@@ -154,6 +163,18 @@ export class UIController {
       this.el.motionBtn.classList.toggle('is-muted', rm);
     }
 
+    if (this.el.bgmBtn) {
+      const bgmOn = audioFx.bgmEnabled;
+      this.el.bgmBtn.textContent = bgmOn ? '音樂' : '無樂';
+      this.el.bgmBtn.classList.toggle('is-muted', !bgmOn);
+    }
+
+    if (this.el.muteBtn) {
+      const m = audioFx.muted;
+      this.el.muteBtn.textContent = m ? '靜音' : '音效';
+      this.el.muteBtn.classList.toggle('is-muted', m);
+    }
+
     const ap = this.game.activePlayer;
     this.el.turnTag.textContent = `${ap.shortName}回合`;
     this.el.turnTag.style.background = ap.color;
@@ -162,13 +183,16 @@ export class UIController {
       const cnt = Number(btn.dataset.dice);
       btn.classList.toggle('selected', s.selectedDiceCount === cnt);
       if (cnt === 2) {
-        btn.innerHTML = `2骰<small>${ap.items.dice2}</small>`;
+        btn.innerHTML = `<span class="dice-ico">${this.renderDiceOptionIcon(2)}</span><span class="dice-lbl">2顆<small>${ap.items.dice2}</small></span>`;
+        btn.setAttribute('aria-label', `使用 2 顆骰子，剩餘 ${ap.items.dice2} 張`);
         btn.disabled = this.isBusy || hasPending || !canAct || ap.items.dice2 <= 0;
       } else if (cnt === 3) {
-        btn.innerHTML = `3骰<small>${ap.items.dice3}</small>`;
+        btn.innerHTML = `<span class="dice-ico">${this.renderDiceOptionIcon(3)}</span><span class="dice-lbl">3顆<small>${ap.items.dice3}</small></span>`;
+        btn.setAttribute('aria-label', `使用 3 顆骰子，剩餘 ${ap.items.dice3} 張`);
         btn.disabled = this.isBusy || hasPending || !canAct || ap.items.dice3 <= 0;
       } else {
-        btn.innerHTML = `1骰<small>∞</small>`;
+        btn.innerHTML = `<span class="dice-ico">${this.renderDiceOptionIcon(1)}</span><span class="dice-lbl">1顆<small>∞</small></span>`;
+        btn.setAttribute('aria-label', '使用 1 顆骰子，無限次');
         btn.disabled = this.isBusy || hasPending || !canAct;
       }
     });
@@ -189,9 +213,42 @@ export class UIController {
     }
   }
 
+  renderMiniDieSvg(face, size = 16) {
+    const f = Math.max(1, Math.min(6, Math.round(face || 1)));
+    const pipsMap = {
+      1: [[12, 12]],
+      2: [[7, 7], [17, 17]],
+      3: [[7, 7], [12, 12], [17, 17]],
+      4: [[7.2, 7.2], [16.8, 7.2], [7.2, 16.8], [16.8, 16.8]],
+      5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]],
+      6: [[7.2, 6.2], [16.8, 6.2], [7.2, 12], [16.8, 12], [7.2, 17.8], [16.8, 17.8]]
+    };
+    const isRed = f === 1 || f === 4;
+    const fill = isRed ? '#D92B2B' : '#2B180A';
+    const r = f === 1 ? 3.2 : 2.15;
+    const pips = pipsMap[f]
+      .map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/>`)
+      .join('');
+    return `<svg class="mini-die-svg" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="1.5" y="1.5" width="21" height="21" rx="4.6" fill="#FFFDF5" stroke="#3D210C" stroke-width="2.2"/>
+      <rect x="3.2" y="3.2" width="17.6" height="4" rx="2" fill="rgba(255,255,255,0.85)"/>
+      ${pips}
+    </svg>`;
+  }
+
+  renderDiceOptionIcon(count) {
+    if (count === 1) {
+      return this.renderMiniDieSvg(1, 15);
+    }
+    if (count === 2) {
+      return `<span class="dice-stack dice-stack-2">${this.renderMiniDieSvg(1, 13)}${this.renderMiniDieSvg(2, 13)}</span>`;
+    }
+    return `<span class="dice-stack dice-stack-3">${this.renderMiniDieSvg(1, 12)}${this.renderMiniDieSvg(4, 12)}${this.renderMiniDieSvg(6, 12)}</span>`;
+  }
+
   renderDiceFaces(dice, sum) {
     this.el.diceResult.innerHTML =
-      dice.map((v) => `<span class="die-face">${v}</span>`).join('') +
+      dice.map((v) => `<span class="die-svg-wrap" data-face="${v}">${this.renderMiniDieSvg(v, 22)}</span>`).join('') +
       `<span class="die-sum">=${sum}</span>`;
   }
 
@@ -209,7 +266,7 @@ export class UIController {
   }
 
   /**
-   * 擲骰入口（原子化防連點／防搶骰）
+   * 擲骰入口（原子化防連點／防搶骰 + 地圖上 3D 立體跳動骰子）
    */
   async handleRoll(forcedDice = null, opts = {}) {
     if (this.isBusy || this.game.state.pendingTurn !== null) return null;
@@ -227,17 +284,16 @@ export class UIController {
     }
     this.updateHUD();
 
-    // 1. 擲骰動畫（減少動畫時略過晃動直接顯示最終點數，確保骰面=總數=步數=紀錄一致）
+    // 1. 地圖上實體 3D 彈跳骰子動畫（減少動畫／fast 時直接俐落落定；保證骰面=總數=步數=紀錄一致）
     const rm = this.renderer.reducedMotion || opts.fast;
+    const startTile = this.game.state.tiles[pt.fromPos];
     if (!rm) {
       this.el.diceResult.classList.add('is-shaking');
-      for (let r = 0; r < 8; r++) {
-        const fake = pt.dice.map(() => 1 + Math.floor(Math.random() * 6));
-        this.el.diceResult.innerHTML = fake.map((v) => `<span class="die-face">${v}</span>`).join('');
-        audioFx.playDiceTick();
-        await sleep(65);
-      }
+      this.el.diceResult.innerHTML = `<span class="die-placeholder">擲骰中…</span>`;
+      await this.renderer.animateBoardDiceRoll(pt.dice, startTile.x, startTile.y, { fast: false });
       this.el.diceResult.classList.remove('is-shaking');
+    } else {
+      await this.renderer.animateBoardDiceRoll(pt.dice, startTile.x, startTile.y, { fast: Boolean(opts.fast) });
     }
     this.renderDiceFaces(pt.dice, pt.sum);
 
@@ -356,9 +412,9 @@ export class UIController {
           </div>
           <div class="wood-body">
             <div class="date-avatars">
-              <img src="${this.assetSrcs.vehicles.civic}" alt="Civic 11" />
+              <img src="${this.assetSrcs.vehicles.civic}" alt="廖老師開車" />
               <span class="date-heart">♥</span>
-              <img src="${this.assetSrcs.vehicles.moto}" alt="黑 150" />
+              <img src="${this.assetSrcs.vehicles.moto}" alt="冰冰騎車" />
             </div>
             <p>${step.event.text}</p>
             <div class="quiz-options">
@@ -969,6 +1025,7 @@ export class UIController {
   openMobileMenuModal() {
     const rm = Boolean(this.game.state.settings?.reducedMotion);
     const muted = audioFx.muted;
+    const bgmOn = audioFx.bgmEnabled;
     this.el.modalBackdrop.classList.add('open');
     this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
@@ -984,8 +1041,9 @@ export class UIController {
           <button class="btn-wood-opt" id="mm-log">冒險紀錄</button>
           <button class="btn-wood-opt" id="mm-sea">賽季與試玩</button>
           <button class="btn-wood-opt" id="mm-motion">${rm ? '動畫：已減量' : '動畫：標準'}</button>
+          <button class="btn-wood-opt" id="mm-bgm">${bgmOn ? '音樂：開啟' : '音樂：關閉'}</button>
           <button class="btn-wood-opt" id="mm-mute">${muted ? '音效：靜音中' : '音效：開啟'}</button>
-          <button class="btn-wood-opt" id="mm-attr">36 格景點表</button>
+          <button class="btn-wood-opt" id="mm-attr" style="grid-column: 1 / -1">36 格環島景點表</button>
         </div>
       </div>
       <div class="wood-actions">
@@ -1002,8 +1060,14 @@ export class UIController {
       this.game.setReducedMotion(!rm);
       this.openMobileMenuModal();
     };
+    document.getElementById('mm-bgm').onclick = () => {
+      audioFx.toggleBgm();
+      this.updateHUD();
+      this.openMobileMenuModal();
+    };
     document.getElementById('mm-mute').onclick = () => {
       audioFx.toggleMute();
+      this.updateHUD();
       this.openMobileMenuModal();
     };
     document.getElementById('mm-close').onclick = () => this.closeModal();

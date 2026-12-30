@@ -11,6 +11,7 @@
  *   跳動黃箭頭、定位脈衝光環、浮動金額與工廠蒸氣粒子（支援「減少動畫」設定）。
  */
 import { WORLD_WIDTH, WORLD_HEIGHT } from '../data/boardData.js';
+import { audioFx } from '../engine/audioFx.js';
 
 export class BoardRenderer {
   constructor(canvas, gameState, assets, onTileClick) {
@@ -49,10 +50,11 @@ export class BoardRenderer {
     ];
     this.syncPlayerVisualsImmediate();
 
-    // 建築彈跳動畫與粒子
+    // 建築彈跳動畫、粒子與地圖上立體骰子
     this.buildPopTimers = {};
     this.particles = [];
     this.steamTimer = 0;
+    this.boardDice = null;
 
     // 拖曳與雙指縮放
     this.pointers = new Map();
@@ -89,6 +91,7 @@ export class BoardRenderer {
   clearEffects() {
     this.particles = [];
     this.buildPopTimers = {};
+    this.boardDice = null;
   }
 
   triggerBuildPop(tileId) {
@@ -418,6 +421,219 @@ export class BoardRenderer {
       } else {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
+      }
+    }
+
+    this.updateBoardDice(dt);
+  }
+
+  animateBoardDiceRoll(diceValues, anchorX, anchorY, opts = {}) {
+    const count = diceValues.length;
+    const sum = diceValues.reduce((a, b) => a + b, 0);
+    const dieScale = 1 / Math.max(0.42, Math.min(1.25, this.camZoom));
+
+    // 計算可見安全世界範圍（上方多留標籤高度，避免 3 顆骰子與「X 步！」金框被 #hud-top 遮住）
+    const sideMarginPx = this.viewW < 640 ? 68 : 82;
+    const topMarginPx = count === 3 ? 118 : 92;
+    const botMarginPx = this.viewW < 640 ? 58 : 70;
+    const topLeftW = this.screenToWorld(this.safeSide + sideMarginPx, this.safeTop + topMarginPx);
+    const botRightW = this.screenToWorld(
+      this.viewW - this.safeSide - sideMarginPx,
+      this.viewH - this.safeBottom - botMarginPx
+    );
+    const minWX = Math.min(topLeftW.x, botRightW.x);
+    const maxWX = Math.max(topLeftW.x, botRightW.x);
+    const minWY = Math.min(topLeftW.y, botRightW.y);
+    const maxWY = Math.max(topLeftW.y, botRightW.y);
+
+    const cx = minWX <= maxWX
+      ? Math.max(minWX, Math.min(maxWX, anchorX))
+      : (minWX + maxWX) / 2;
+    const cy = minWY <= maxWY
+      ? Math.max(minWY, Math.min(maxWY, anchorY - 46 * dieScale))
+      : (minWY + maxWY) / 2;
+
+    const layoutOffsets =
+      count === 1
+        ? [[0, 0]]
+        : count === 2
+          ? [[-34, 4], [34, -4]]
+          : [[-44, 12], [0, -24], [44, 12]];
+
+    const isFast = Boolean(this.reducedMotion || opts.fast);
+
+    const dice = diceValues.map((val, i) => {
+      const [ox, oy] = layoutOffsets[i] || [0, 0];
+      const tx = cx + ox * dieScale;
+      const ty = cy + oy * dieScale;
+      const throwSign = i % 2 === 0 ? -1 : 1;
+      return {
+        startX: tx + throwSign * 26 * dieScale,
+        startY: ty - 34 * dieScale,
+        targetX: tx,
+        targetY: ty,
+        x: isFast ? tx : tx + throwSign * 26 * dieScale,
+        y: isFast ? ty : ty - 34 * dieScale,
+        z: 0,
+        rot: 0,
+        scaleX: 1,
+        scaleY: 1,
+        delay: i * 0.055,
+        finalFace: val,
+        displayFace: isFast ? val : 1 + Math.floor(Math.random() * 6),
+        faceTimer: 0,
+        spinDir: i % 2 === 0 ? 1 : -1,
+        bouncesFired: isFast ? 3 : 0
+      };
+    });
+
+    if (isFast) {
+      this.boardDice = {
+        dice: diceValues.slice(),
+        sum,
+        cx,
+        cy,
+        dieScale,
+        items: dice,
+        phase: 'settled',
+        elapsed: 0,
+        rollDuration: 0,
+        holdDuration: opts.fast ? 0.12 : 0.72,
+        fadeDuration: 0.35,
+        fadeElapsed: 0,
+        resolveFn: null
+      };
+      return opts.fast ? Promise.resolve() : new Promise((r) => setTimeout(r, 40));
+    }
+
+    return new Promise((resolve) => {
+      this.boardDice = {
+        dice: diceValues.slice(),
+        sum,
+        cx,
+        cy,
+        dieScale,
+        items: dice,
+        phase: 'rolling',
+        elapsed: 0,
+        rollDuration: 0.88,
+        holdDuration: 0.42,
+        fadeDuration: 0.45,
+        fadeElapsed: 0,
+        resolveFn: resolve
+      };
+    });
+  }
+
+  updateBoardDice(dt) {
+    const bd = this.boardDice;
+    if (!bd) return;
+
+    if (bd.phase === 'rolling') {
+      bd.elapsed += dt;
+      const ds = bd.dieScale;
+
+      for (const d of bd.items) {
+        const localT = bd.elapsed - d.delay;
+        if (localT <= 0) {
+          d.x = d.startX;
+          d.y = d.startY;
+          d.z = 56 * ds;
+          d.rot = -0.6 * d.spinDir;
+          d.scaleX = 1;
+          d.scaleY = 1;
+          continue;
+        }
+        const u = Math.min(1, localT / 0.74);
+        const ease = 1 - Math.pow(1 - u, 3);
+        d.x = d.startX + (d.targetX - d.startX) * ease;
+        d.y = d.startY + (d.targetY - d.startY) * ease;
+
+        // 三段阻尼拋物線彈跳
+        let z = 0;
+        let sq = 0;
+        if (u < 0.50) {
+          const t = u / 0.50;
+          z = 4 * t * (1 - t) * 86 * ds;
+        } else if (u < 0.80) {
+          if (d.bouncesFired < 1) {
+            d.bouncesFired = 1;
+            audioFx.playDiceBounce(1.0);
+            this.spawnSparkles(d.x, d.y + 8 * ds, '#FFF3B0', 4);
+          }
+          const t = (u - 0.50) / 0.30;
+          z = 4 * t * (1 - t) * 38 * ds;
+          if (t < 0.22) sq = (1 - t / 0.22) * 0.22;
+        } else if (u < 1.0) {
+          if (d.bouncesFired < 2) {
+            d.bouncesFired = 2;
+            audioFx.playDiceBounce(0.62);
+          }
+          const t = (u - 0.80) / 0.20;
+          z = 4 * t * (1 - t) * 14 * ds;
+          if (t < 0.25) sq = (1 - t / 0.25) * 0.14;
+        } else {
+          if (d.bouncesFired < 3) {
+            d.bouncesFired = 3;
+            audioFx.playDiceBounce(0.35);
+          }
+          z = 0;
+          sq = 0;
+        }
+
+        d.z = z;
+        d.scaleX = 1 + sq;
+        d.scaleY = 1 - sq * 0.72;
+
+        if (u < 0.86) {
+          d.rot = (1 - ease) * Math.PI * 3.1 * d.spinDir;
+          d.faceTimer += dt;
+          if (d.faceTimer >= 0.068) {
+            d.faceTimer = 0;
+            d.displayFace = 1 + Math.floor(Math.random() * 6);
+          }
+        } else {
+          d.rot = 0;
+          d.displayFace = d.finalFace;
+        }
+      }
+
+      if (bd.elapsed >= bd.rollDuration) {
+        for (const d of bd.items) {
+          d.x = d.targetX;
+          d.y = d.targetY;
+          d.z = 0;
+          d.rot = 0;
+          d.scaleX = 1;
+          d.scaleY = 1;
+          d.displayFace = d.finalFace;
+        }
+        bd.phase = 'settled';
+        bd.elapsed = 0;
+        audioFx.playDiceLand();
+        this.spawnSparkles(bd.cx, bd.cy, '#FFD43B', 14);
+      }
+      return;
+    }
+
+    if (bd.phase === 'settled') {
+      bd.elapsed += dt;
+      if (bd.elapsed >= bd.holdDuration) {
+        bd.phase = 'fading';
+        bd.fadeElapsed = 0;
+        if (bd.resolveFn) {
+          const fn = bd.resolveFn;
+          bd.resolveFn = null;
+          fn();
+        }
+      }
+      return;
+    }
+
+    if (bd.phase === 'fading') {
+      bd.fadeElapsed += dt;
+      if (bd.fadeElapsed >= bd.fadeDuration) {
+        this.boardDice = null;
       }
     }
   }
@@ -813,7 +1029,7 @@ export class BoardRenderer {
 
     for (let i = 0; i < 2; i++) {
       const pv = this.playerVisual[i];
-      const offsetX = sameTile ? (i === 0 ? -17 : 17) : 0;
+      const offsetX = sameTile ? (i === 0 ? -20 : 20) : 0;
       renderItems.push({
         kind: 'player',
         sortY: pv.y + 4,
@@ -835,10 +1051,10 @@ export class BoardRenderer {
     // 黃色箭頭指示當前行動玩家
     const activeIdx = this.game.state.currentPlayer;
     const apv = this.playerVisual[activeIdx];
-    const axOffset = sameTile ? (activeIdx === 0 ? -17 : 17) : 0;
+    const axOffset = sameTile ? (activeIdx === 0 ? -20 : 20) : 0;
     const bounce = this.reducedMotion ? 0 : Math.abs(Math.sin(this.elapsed * 5.2)) * 8;
     const ax = apv.x + axOffset;
-    const ay = apv.y - 54 - apv.hopZ - bounce;
+    const ay = apv.y - 66 - apv.hopZ - bounce;
 
     ctx.save();
     ctx.fillStyle = '#FFD43B';
@@ -883,6 +1099,9 @@ export class BoardRenderer {
       }
       ctx.restore();
     }
+
+    // 地圖上立體 3D 跳動骰子
+    this.drawBoardDice(ctx);
   }
 
   drawBuilding(ctx, tile) {
@@ -996,25 +1215,244 @@ export class BoardRenderer {
     const img = this.assets.vehicles[p.vehicle];
     if (!img || !img.complete) return;
 
-    const w = 46;
+    const w = 58;
     const h = (img.naturalHeight / img.naturalWidth) * w;
 
     ctx.save();
     const shScale = Math.max(0.55, 1 - item.hopZ / 60);
     ctx.fillStyle = `rgba(18, 28, 36, ${0.42 * shScale})`;
     ctx.beginPath();
-    ctx.ellipse(item.drawX + 2, item.drawY + 2, 17 * shScale, 7 * shScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(item.drawX + 2, item.drawY + 2, 19 * shScale, 8 * shScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = p.color;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.ellipse(item.drawX, item.drawY + 1, 17.5, 7.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(item.drawX, item.drawY + 1, 19.5, 8.6, 0, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.translate(item.drawX, item.drawY - item.hopZ);
-    if (item.facing < 0) ctx.scale(-1, 1);
-    ctx.drawImage(img, -w / 2, -h + 5, w, h);
+    // 新版 Q 版開車／騎車素材朝向左前方，向右移動時水平翻轉
+    if (item.facing > 0) ctx.scale(-1, 1);
+    ctx.drawImage(img, -w / 2, -h + 6, w, h);
+    ctx.restore();
+  }
+
+  drawBoardDice(ctx) {
+    const bd = this.boardDice;
+    if (!bd) return;
+
+    const alpha =
+      bd.phase === 'fading' ? Math.max(0, 1 - bd.fadeElapsed / bd.fadeDuration) : 1;
+    if (alpha <= 0.01) return;
+
+    const ds = bd.dieScale;
+    const size = 21 * ds;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 依 y 排序讓前排骰子自然疊在後排上方
+    const ordered = [...bd.items].sort((a, b) => a.y - b.y);
+    for (const d of ordered) {
+      // 接地橢圓陰影（隨高度 z 縮小並淡出）
+      const shScale = Math.max(0.42, 1 - d.z / (125 * ds));
+      ctx.save();
+      ctx.fillStyle = `rgba(22, 26, 32, ${0.38 * shScale})`;
+      ctx.beginPath();
+      ctx.ellipse(
+        d.x + d.z * 0.14,
+        d.y + 11 * ds,
+        size * 0.92 * shScale,
+        size * 0.44 * shScale,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+      ctx.restore();
+
+      drawIsometricDie(ctx, d.x, d.y - d.z, size, d.displayFace, d.rot, d.scaleX, d.scaleY);
+    }
+
+    // 落地後於骰子上方浮現金色木框總步數標籤
+    if (bd.phase === 'settled' || bd.phase === 'fading') {
+      const label =
+        bd.dice.length === 1
+          ? `🎲 ${bd.sum} 步！`
+          : `${bd.dice.join(' + ')} = ${bd.sum} 步！`;
+      const minTopY = Math.min(...bd.items.map((d) => d.y));
+      const badgeY = minTopY - size * 2.05;
+      const fontSize = Math.round(14 * ds);
+
+      ctx.save();
+      ctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+      const tw = ctx.measureText(label).width + 20 * ds;
+      const th = 26 * ds;
+
+      ctx.fillStyle = 'rgba(61, 33, 12, 0.94)';
+      roundRect(ctx, bd.cx - tw / 2, badgeY - th / 2 + 2 * ds, tw, th, 9 * ds);
+      ctx.fill();
+
+      const grad = ctx.createLinearGradient(0, badgeY - th / 2, 0, badgeY + th / 2);
+      grad.addColorStop(0, '#FFF2A6');
+      grad.addColorStop(1, '#F2B705');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#3D210C';
+      ctx.lineWidth = 2.4 * ds;
+      roundRect(ctx, bd.cx - tw / 2, badgeY - th / 2, tw, th, 9 * ds);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#3D210C';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bd.cx, badgeY + 0.5 * ds);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+}
+
+// 標準右手骰子鄰面點數配置（對面點數和為 7）
+const ISO_ADJ_FACES = {
+  1: [2, 3],
+  2: [3, 1],
+  3: [1, 2],
+  4: [2, 6],
+  5: [1, 3],
+  6: [3, 5]
+};
+
+const PIP_LAYOUTS = {
+  1: [[0, 0]],
+  2: [[-0.5, -0.5], [0.5, 0.5]],
+  3: [[-0.52, -0.52], [0, 0], [0.52, 0.52]],
+  4: [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]],
+  5: [[-0.52, -0.52], [0.52, -0.52], [0, 0], [-0.52, 0.52], [0.52, 0.52]],
+  6: [[-0.52, -0.56], [0.52, -0.56], [-0.52, 0], [0.52, 0], [-0.52, 0.56], [0.52, 0.56]]
+};
+
+function drawIsometricDie(ctx, cx, cy, size, topFace, rot = 0, scaleX = 1, scaleY = 1) {
+  const face = Math.max(1, Math.min(6, Math.round(topFace || 1)));
+  const [leftFace, rightFace] = ISO_ADJ_FACES[face];
+  const r = size;
+  const rx = r * 0.92;
+  const ry = r * 0.48;
+  const h = r * 0.98;
+
+  // 立方體等距七頂點（中心在頂面與中層之間）
+  const pTop = { x: 0, y: -h * 0.5 - ry };
+  const pLeft = { x: -rx, y: -h * 0.5 };
+  const pFront = { x: 0, y: -h * 0.5 + ry };
+  const pRight = { x: rx, y: -h * 0.5 };
+  const bLeft = { x: -rx, y: h * 0.5 };
+  const bFront = { x: 0, y: h * 0.5 + ry };
+  const bRight = { x: rx, y: h * 0.5 };
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rot);
+  ctx.scale(scaleX, scaleY);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const outlineW = Math.max(1.6, r * 0.115);
+
+  // 頂面（亮象牙白）
+  ctx.beginPath();
+  ctx.moveTo(pTop.x, pTop.y);
+  ctx.lineTo(pRight.x, pRight.y);
+  ctx.lineTo(pFront.x, pFront.y);
+  ctx.lineTo(pLeft.x, pLeft.y);
+  ctx.closePath();
+  ctx.fillStyle = '#FFFDF5';
+  ctx.fill();
+  ctx.strokeStyle = '#3D210C';
+  ctx.lineWidth = outlineW;
+  ctx.stroke();
+
+  // 左側面（暖米陰影）
+  ctx.beginPath();
+  ctx.moveTo(pLeft.x, pLeft.y);
+  ctx.lineTo(pFront.x, pFront.y);
+  ctx.lineTo(bFront.x, bFront.y);
+  ctx.lineTo(bLeft.x, bLeft.y);
+  ctx.closePath();
+  ctx.fillStyle = '#EAE0C6';
+  ctx.fill();
+  ctx.stroke();
+
+  // 右側面（較深暖灰陰影）
+  ctx.beginPath();
+  ctx.moveTo(pFront.x, pFront.y);
+  ctx.lineTo(pRight.x, pRight.y);
+  ctx.lineTo(bRight.x, bRight.y);
+  ctx.lineTo(bFront.x, bFront.y);
+  ctx.closePath();
+  ctx.fillStyle = '#CFC09E';
+  ctx.fill();
+  ctx.stroke();
+
+  // 高光斜角邊
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = Math.max(1, r * 0.06);
+  ctx.beginPath();
+  ctx.moveTo(pLeft.x + rx * 0.14, pLeft.y);
+  ctx.lineTo(pTop.x, pTop.y + ry * 0.16);
+  ctx.lineTo(pRight.x - rx * 0.14, pRight.y);
+  ctx.stroke();
+
+  // 繪製三面等距點數（1 和 4 採傳統台灣骰子大紅點！）
+  drawIsoFacePips(ctx, pTop, pRight, pFront, pLeft, face, r * 0.185, true);
+  drawIsoFacePips(ctx, pLeft, pFront, bFront, bLeft, leftFace, r * 0.13, false);
+  drawIsoFacePips(ctx, pFront, pRight, bRight, bFront, rightFace, r * 0.13, false);
+
+  ctx.restore();
+}
+
+function drawIsoFacePips(ctx, p0, p1, p2, p3, face, pipR, isTop) {
+  const layout = PIP_LAYOUTS[face] || PIP_LAYOUTS[1];
+  const isRed = face === 1 || face === 4;
+  const radius = face === 1 ? pipR * (isTop ? 1.48 : 1.2) : pipR;
+
+  // 雙線性映射：(-1..1, -1..1) -> 面內座標
+  const mapPt = (u, v) => {
+    const s = 0.5 + u * 0.5;
+    const t = 0.5 + v * 0.5;
+    const x =
+      (1 - s) * (1 - t) * p0.x +
+      s * (1 - t) * p1.x +
+      s * t * p2.x +
+      (1 - s) * t * p3.x;
+    const y =
+      (1 - s) * (1 - t) * p0.y +
+      s * (1 - t) * p1.y +
+      s * t * p2.y +
+      (1 - s) * t * p3.y;
+    return { x, y };
+  };
+
+  for (const [u, v] of layout) {
+    const pt = mapPt(u, v);
+    ctx.save();
+    ctx.translate(pt.x, pt.y);
+    if (isTop) {
+      ctx.scale(1, 0.58);
+    } else {
+      ctx.scale(0.86, 0.96);
+    }
+    ctx.fillStyle = isRed ? '#D92B2B' : '#2B180A';
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 細小亮點增添立體塑膠光澤
+    ctx.fillStyle = isRed ? 'rgba(255,215,215,0.55)' : 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.arc(-radius * 0.28, -radius * 0.28, radius * 0.28, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 }

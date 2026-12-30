@@ -15,7 +15,7 @@ SCRATCH_DIR = ARTIFACT_DIR / "scratch"
 SRC_MAP = ARTIFACT_DIR / "taiwan_map_bg_1798528096840.jpg"
 SRC_BUILDINGS = ARTIFACT_DIR / "buildings_5stage_1798528088529.jpg"
 SRC_CHARACTERS = ARTIFACT_DIR / "characters_5sheet_1798528089398.jpg"
-SRC_VEHICLES = ARTIFACT_DIR / "vehicles_2sheet_1798528097264.jpg"
+SRC_VEHICLES = ARTIFACT_DIR / "rich4_drivers_2sheet_1798611633297.jpg"
 
 
 def remove_white_bg(img: Image.Image) -> Image.Image:
@@ -313,7 +313,7 @@ def main() -> None:
     v_segs = find_horizontal_segments(v_rgba, 2)
     print("  segments:", v_segs)
     for name, (x0, x1) in zip(v_names, v_segs):
-        sp = sharpen_rgba_rgb(crop_and_resize(v_rgba, x0, x1, max_w=192, max_h=192, pad=4))
+        sp = sharpen_rgba_rgb(crop_and_resize(v_rgba, x0, x1, max_w=240, max_h=240, pad=4))
         out = ASSETS_DIR / "vehicles" / f"{name}.png"
         sp.save(out, optimize=True)
         cutouts.append((f"{name} ({sp.size[0]}x{sp.size[1]})", sp))
