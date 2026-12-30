@@ -138,3 +138,10 @@ export const SEASON_CONFIG = {
   daysPerSeason: 30,
   priceIndices: [1.0, 1.2, 1.5, 1.8]
 };
+
+export const DATE_BOND_LEVELS = [
+  { level: 1, minPoints: 0,  title: '初遇旅伴',     moneyMult: 1.0,  perk: '同格約會享對手地產過路費 5 折' },
+  { level: 2, minPoints: 3,  title: '夜市好拍檔',   moneyMult: 1.15, perk: '同格約會旅費獎金 +15%' },
+  { level: 3, minPoints: 7,  title: '環島默契王',   moneyMult: 1.3,  perk: '同格約會旅費獎金 +30%' },
+  { level: 4, minPoints: 12, title: '台灣神仙眷侶', moneyMult: 1.5,  perk: '同格約會旅費獎金 +50%' }
+];

@@ -132,6 +132,25 @@ export class BoardRenderer {
     }
   }
 
+  spawnHearts(worldX, worldY, count = 10) {
+    if (this.reducedMotion) return;
+    const palette = ['#F26D9E', '#FF8FB1', '#FFD43B'];
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        kind: 'heart',
+        x: worldX + (Math.random() - 0.5) * 34,
+        y: worldY - 14 - Math.random() * 14,
+        vx: (Math.random() - 0.5) * 24,
+        vy: -34 - Math.random() * 28,
+        swayPhase: Math.random() * Math.PI * 2,
+        life: 0,
+        maxLife: 1.05 + Math.random() * 0.4,
+        size: 6 + Math.random() * 4,
+        color: palette[i % palette.length]
+      });
+    }
+  }
+
   setSafeInsets(top, bottom, side = 12) {
     this.safeTop = top;
     this.safeBottom = bottom;
@@ -190,10 +209,10 @@ export class BoardRenderer {
 
   getIslandBoundsForFollow() {
     return {
-      minX: 325,
-      maxX: 1385,
-      minY: 75,
-      maxY: 830
+      minX: 240,
+      maxX: 1445,
+      minY: 4,
+      maxY: 865
     };
   }
 
@@ -263,6 +282,13 @@ export class BoardRenderer {
     return {
       x: (sx - this.viewW / 2) / this.camZoom + this.camX,
       y: (sy - this.viewH / 2) / this.camZoom + this.camY
+    };
+  }
+
+  worldToScreen(wx, wy) {
+    return {
+      x: (wx - this.camX) * this.camZoom + this.viewW / 2,
+      y: (wy - this.camY) * this.camZoom + this.viewH / 2
     };
   }
 
@@ -431,6 +457,11 @@ export class BoardRenderer {
       if (p.kind === 'text') {
         p.y += p.vy * dt;
         p.vy *= 0.96;
+      } else if (p.kind === 'heart') {
+        p.swayPhase = (p.swayPhase || 0) + dt * 4.6;
+        p.x += (p.vx + Math.sin(p.swayPhase) * 18) * dt;
+        p.y += p.vy * dt;
+        p.vy *= 0.985;
       } else {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -1372,6 +1403,11 @@ export class BoardRenderer {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'heart') {
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#5B2038';
+        ctx.lineWidth = 1.2;
+        drawHeart(ctx, p.x, p.y, p.size * (0.78 + 0.28 * alpha));
       }
       ctx.restore();
     }
@@ -1749,4 +1785,15 @@ function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
   }
   ctx.closePath();
   ctx.fill();
+}
+
+function drawHeart(ctx, cx, cy, size) {
+  const s = size * 0.52;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 1.15);
+  ctx.bezierCurveTo(cx - s * 1.85, cy + s * 0.05, cx - s * 1.55, cy - s * 1.35, cx, cy - s * 0.38);
+  ctx.bezierCurveTo(cx + s * 1.55, cy - s * 1.35, cx + s * 1.85, cy + s * 0.05, cx, cy + s * 1.15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
 }

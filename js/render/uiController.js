@@ -54,9 +54,20 @@ export class UIController {
   }
 
   syncSafeInsets() {
-    const topH = this.el.hudTop ? this.el.hudTop.getBoundingClientRect().height + 8 : 96;
-    const botH = this.el.hudBottom ? this.el.hudBottom.getBoundingClientRect().height + 8 : 92;
+    const topRect = this.el.hudTop?.getBoundingClientRect();
+    const botRect = this.el.hudBottom?.getBoundingClientRect();
+    const topH = topRect ? Math.ceil(topRect.bottom) + 8 : 96;
+    const botH = botRect ? Math.ceil(window.innerHeight - botRect.top) + 8 : 92;
     this.renderer.setSafeInsets(topH, botH, 10);
+  }
+
+  formatCompactMoney(amount) {
+    const abs = Math.abs(amount);
+    const sign = amount < 0 ? '-' : '';
+    if (abs < 1000) return `${sign}$${Math.round(abs)}`;
+    if (abs < 1000000) return `${sign}$${Math.round(abs / 1000)}k`;
+    const m = (abs / 1000000).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+    return `${sign}$${m}M`;
   }
 
   bindUI() {
@@ -139,9 +150,15 @@ export class UIController {
       const card = i === 0 ? this.el.p0Card : this.el.p1Card;
       card.classList.toggle('active-turn', s.currentPlayer === i);
       card.querySelector('.p-money').textContent = `$${p.money.toLocaleString()}`;
-      card.querySelector('.p-meta').textContent = `Lv${p.level} · 今日 ${p.rollsLeft}/${maxRolls}`;
+      const lvEl = card.querySelector('.p-lv');
+      const rollsTxtEl = card.querySelector('.p-rolls-txt');
+      if (lvEl) lvEl.textContent = `Lv${p.level}`;
+      if (rollsTxtEl) rollsTxtEl.textContent = ` · 今日 ${p.rollsLeft}/${maxRolls}`;
+      if (!lvEl && !rollsTxtEl) {
+        card.querySelector('.p-meta').textContent = `Lv${p.level} · 今日 ${p.rollsLeft}/${maxRolls}`;
+      }
       const landCount = s.tiles.filter((t) => t.owner === i).length;
-      card.querySelector('.p-sub').textContent = `${landCount}地 · $${Math.round(this.game.getNetWorth(i) / 1000)}k`;
+      card.querySelector('.p-sub').textContent = `${landCount}地 · ${this.formatCompactMoney(this.game.getNetWorth(i))}`;
       card.querySelector('.p-rolls').innerHTML = [0, 1, 2]
         .map((k) => `<span class="roll-dot ${k < p.rollsLeft ? 'on' : ''}"></span>`)
         .join('');
@@ -400,34 +417,102 @@ export class UIController {
     }
 
     if (step.kind === 'date') {
-      audioFx.playDate();
-      const t = this.game.state.tiles[actor.pos];
-      this.renderer.spawnSparkles(t.x, t.y, '#FF8FB1', 16);
-      const idxStr = await this.showModal({
+      const tile = this.game.state.tiles[step.tileId ?? actor.pos] || this.game.state.tiles[actor.pos];
+      let res = step.resolved && step.result ? step.result : null;
+
+      if (!res) {
+        const bond = this.game.getDateBondInfo();
+        audioFx.playDate();
+        this.renderer.spawnHearts(tile.x, tile.y, 12);
+        this.renderer.spawnSparkles(tile.x, tile.y, '#FF8FB1', 12);
+        const idxStr = await this.showModal({
+          dismissable: false,
+          html: `
+            <div class="wood-header">
+              <span class="modal-badge badge-pink">同格約會</span>
+              <h3>${step.event.title}</h3>
+            </div>
+            <div class="wood-body">
+              <div class="date-meta-strip">
+                <span class="date-loc-pill">地點：${tile.name}</span>
+                <span class="date-bond-pill">默契 Lv${bond.level}・${bond.title}</span>
+              </div>
+              <div class="date-avatars">
+                <img src="${this.assetSrcs.vehicles.civic}" alt="廖老師開車" />
+                <span class="date-heart">♥</span>
+                <img src="${this.assetSrcs.vehicles.moto}" alt="冰冰騎車" />
+              </div>
+              <p>${step.event.text}</p>
+              <div class="quiz-options">
+                ${step.event.options
+                  .map(
+                    (o, i) => `
+                      <button class="btn-quiz-opt date-opt-btn tone-${o.tone || 'sweet'}" data-val="${i}" type="button">
+                        <div class="date-opt-head">
+                          <span class="date-opt-tag tone-${o.tone || 'sweet'}">${o.tag || '約會'}</span>
+                          <strong>${o.label}</strong>
+                        </div>
+                        <small class="date-opt-sum">${o.summary || o.desc || ''}</small>
+                      </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+        });
+        const opt = step.event.options[Number(idxStr)] || step.event.options[0];
+        res = this.game.resolveDateOption(opt, actorIdx, tile.id, step.event);
+        if (!res) {
+          this.game.shiftPendingStep();
+          return;
+        }
+        step.resolved = true;
+        step.result = res;
+        this.game.updateCurrentPendingStep({ resolved: true, result: res });
+
+        this.renderer.spawnHearts(tile.x, tile.y, 14);
+        const floatMsg = res.actorDelta >= 0 ? `約會 +$${res.actorDelta}` : `默契 +${res.bondGain}!`;
+        this.renderer.spawnFloatingText(tile.x, tile.y, floatMsg, res.leveledUpBond ? '#FFD43B' : '#FF8FB1');
+      }
+
+      // 階段二：雙人對話回饋與紀念卡（支援 F5 重載直接續顯，絕不重複結算）
+      const fmtDelta = (v) => (v > 0 ? `+$${v.toLocaleString()}` : v < 0 ? `-$${Math.abs(v).toLocaleString()}` : '$0');
+      const nextBondTxt = res.afterBond?.nextLevel
+        ? `${res.afterBond.points}/${res.afterBond.nextLevel.minPoints}`
+        : `${res.afterBond?.points || 0} MAX`;
+
+      await this.showModal({
         dismissable: false,
         html: `
           <div class="wood-header">
-            <span class="modal-badge badge-pink">同格約會</span>
-            <h3>${step.event.title}</h3>
+            <span class="modal-badge badge-pink">約會紀念</span>
+            <h3>${res.outcomeTitle}</h3>
           </div>
           <div class="wood-body">
-            <div class="date-avatars">
-              <img src="${this.assetSrcs.vehicles.civic}" alt="廖老師開車" />
-              <span class="date-heart">♥</span>
-              <img src="${this.assetSrcs.vehicles.moto}" alt="冰冰騎車" />
+            <div class="date-dialogue">
+              <div class="date-line">
+                <span class="date-speaker p0">廖老師</span>
+                <span>「${res.liaoLine}」</span>
+              </div>
+              <div class="date-line">
+                <span class="date-speaker p1">冰冰</span>
+                <span>「${res.bingLine}」</span>
+              </div>
             </div>
-            <p>${step.event.text}</p>
-            <div class="quiz-options">
-              ${step.event.options
-                .map((o, i) => `<button class="btn-quiz-opt" data-val="${i}">${o.label}</button>`)
-                .join('')}
+            <p>${res.desc}</p>
+            <div class="effect-pill">
+              ${res.actorName}：<strong>${fmtDelta(res.actorDelta)}</strong> ｜ ${res.otherName}：<strong>${fmtDelta(res.otherDelta)}</strong><br/>
+              ${res.itemLabel ? `雙方道具：<strong>${res.itemLabel}</strong> ｜ ` : ''}經驗：<strong>+${res.xp} XP</strong> ｜ 默契：<strong>Lv${res.afterBond.level} ${res.afterBond.title}（${nextBondTxt}）</strong>
             </div>
+            ${res.leveledUpBond ? `<div class="grand-banner">默契升級！晉升「Lv${res.afterBond.level} ${res.afterBond.title}」，解鎖：${res.afterBond.perk}</div>` : ''}
+            <p class="sub-hint">已收錄至「收集冊 → 約會紀念」</p>
+          </div>
+          <div class="wood-actions">
+            <button class="btn-yes" data-val="ok">甜蜜繼續</button>
           </div>
         `
       });
-      const opt = step.event.options[Number(idxStr)] || step.event.options[0];
-      this.game.resolveDateOption(opt, actorIdx);
-      this.showToast(`同格約會：${opt.desc}`);
+      this.showToast(`同格約會：${res.outcomeTitle}（默契 +${res.bondGain}）`);
       this.game.shiftPendingStep();
       return;
     }
@@ -635,6 +720,9 @@ export class UIController {
         audioFx.playQuarrel();
         this.renderer.spawnFloatingText(tile.x, tile.y, `-$${step.pay.paid}`, '#FF6B6B');
         const venue = step.grandName ? `大型地標「${step.grandName}」` : `「${step.stageName}${step.hasFactory ? ' + 觀光入股' : ''}」`;
+        const dateDiscHtml = step.pay?.dateDiscount
+          ? `<div class="date-discount-pill">同格約會情侶優惠：${step.ownerName} 也在現場陪逛，過路費直接 5 折（省下 $${(step.pay.savedByDate || 0).toLocaleString()}）！</div>`
+          : '';
         const goQuiz = await this.showConfirmDialog({
           title: `過路費・${tile.name}`,
           sprite: this.assetSrcs.characters.villain,
@@ -642,6 +730,7 @@ export class UIController {
           badgeClass: 'badge-red',
           body: `
             <p>停在 <strong>${step.ownerName}</strong> 的${venue}，已支付過路費 <strong>$${step.pay.paid.toLocaleString()}</strong>（物價 ×${this.game.priceIndex.toFixed(1)}）。</p>
+            ${dateDiscHtml}
             <p class="sub-hint">要不要順便挑戰景點問答賺回旅費？</p>
           `,
           yesText: '挑戰答題',
@@ -1327,6 +1416,7 @@ export class UIController {
     const lvInfo = this.game.getLevelInfo(idx);
     const nextLv = this.game.getNextLevelThreshold(idx);
     const landList = this.game.state.tiles.filter((t) => t.owner === idx);
+    const bond = this.game.getDateBondInfo();
     this.showModal({
       dismissable: true,
       html: `
@@ -1345,6 +1435,7 @@ export class UIController {
           <div class="meta-line">載具：${p.vehicleLabel}</div>
           <div class="meta-line">道具：雙骰卡 ×${p.items.dice2} · 三骰卡 ×${p.items.dice3} · 免過路費 ×${p.items.tollFree}</div>
           <div class="meta-line">目前技能加成：${lvInfo.perk}</div>
+          <div class="meta-line">同格約會：${p.datesCount} 次 · 雙人默契 Lv${bond.level}（${bond.title}）</div>
           <div class="meta-line">擁有景點（${landList.length}）：${landList.map((t) => `${t.shortName}${t.isFactory ? '(★)' : ''}`).join('、') || '尚無'}</div>
         </div>
         <div class="wood-actions">
@@ -1359,20 +1450,23 @@ export class UIController {
     const isGuest = this.game.isGuestView();
     const landTiles = s.tiles.filter((t) => t.type === 'land');
     const stampsAll = new Set([...s.players[0].stamps, ...s.players[1].stamps]);
+    const dateMemories = Array.isArray(s.collection.dateMemories) ? s.collection.dateMemories : [];
+    const dateTabLabel = isGuest ? '約會' : `約會(${dateMemories.length})`;
 
     this.el.modalBackdrop.classList.add('open');
     this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
       <div class="wood-header">
         <span class="modal-badge badge-gold">收集冊</span>
-        <h3>圖鑑・景點印章・名人堂</h3>
+        <h3>圖鑑・印章・約會紀念・名人堂</h3>
       </div>
       <div class="sticky-tabs">
         <div class="tab-bar">
-          <button class="tab-btn active" data-tab="chars">五角色圖鑑</button>
+          <button class="tab-btn active" data-tab="chars">角色</button>
           <button class="tab-btn" data-tab="stamps">景點(${stampsAll.size}/${landTiles.length})</button>
-          <button class="tab-btn" data-tab="builds">建築圖鑑</button>
-          <button class="tab-btn" data-tab="fame">賽季名人堂</button>
+          <button class="tab-btn" data-tab="builds">建築</button>
+          <button class="tab-btn" data-tab="dates">${dateTabLabel}</button>
+          <button class="tab-btn" data-tab="fame">名人堂</button>
         </div>
       </div>
       <div class="wood-body">
@@ -1433,6 +1527,46 @@ export class UIController {
             <strong>觀光入股（每日股利）</strong>：不佔建築空地！買地後可隨時投資入股，每日換日領 <strong>$${FACTORY_CONFIG.dailyDividendBase} × 物價指數</strong> 固定股利並享過路費 <strong>+25%</strong>（可與一般建築或大型地標並存，於道路圓盤右下角以金色 <strong>$</strong> 標記）。
           </div>
         `;
+      } else if (tab === 'dates') {
+        const bond = this.game.getDateBondInfo();
+        const totalDates = s.players[0].datesCount || 0;
+        const pct = bond.nextLevel
+          ? Math.min(100, Math.round((bond.points / bond.nextLevel.minPoints) * 100))
+          : 100;
+        const nextTxt = bond.nextLevel
+          ? `${bond.points} / ${bond.nextLevel.minPoints}（下一階：${bond.nextLevel.title}）`
+          : `${bond.points} MAX（已達最高階）`;
+        const bondCardHtml = `
+          <div class="bond-card">
+            <div class="bond-card-head">
+              <strong>雙人默契 Lv${bond.level}・${bond.title}</strong>
+              <small>累計約會 ${totalDates} 次</small>
+            </div>
+            <div class="bond-card-perk">目前加成：${bond.perk}（跨季永久保留）</div>
+            <div class="bond-bar-track"><div class="bond-bar-fill" style="width:${pct}%"></div></div>
+            <div class="sub-hint" style="margin-top:4px;margin-bottom:0">默契進度：${nextTxt}</div>
+          </div>
+        `;
+        if (isGuest) {
+          panel.innerHTML = `${bondCardHtml}<div class="private-slot">訪客模式已隱藏雙人專屬約會紀念明信片，僅認領後的雙人玩家可見。</div>`;
+        } else if (dateMemories.length === 0) {
+          panel.innerHTML = `${bondCardHtml}<p class="sub-hint">還沒有同格約會紀念明信片！當廖老師與冰冰停在同一格時，會觸發該景點專屬的約會劇情並收錄到這裡。</p>`;
+        } else {
+          panel.innerHTML = `
+            ${bondCardHtml}
+            <div class="date-memory-list">
+              ${dateMemories.map((m) => `
+                <div class="date-memory-card">
+                  <div class="date-memory-meta">
+                    <span>${m.dateString} · ${m.tileName}</span>
+                    <span>${m.optionTag}</span>
+                  </div>
+                  <strong>${m.outcomeTitle}</strong>
+                  <p>${m.desc}</p>
+                </div>`).join('')}
+            </div>
+          `;
+        }
       } else {
         panel.innerHTML = s.collection.hallOfFame.length
           ? s.collection.hallOfFame

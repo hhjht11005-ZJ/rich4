@@ -16,13 +16,15 @@ import {
   FACTORY_CONFIG,
   GRAND_BUILDINGS_CONFIG,
   LEVEL_THRESHOLDS,
-  SEASON_CONFIG
+  SEASON_CONFIG,
+  DATE_BOND_LEVELS
 } from '../data/playersConfig.js';
 import {
   CHANCE_CARDS,
   NEWS_CARDS,
   PASS_BY_EVENTS,
-  DATE_EVENTS
+  DATE_EVENTS,
+  pickDateScenario
 } from '../data/cardsData.js';
 
 const STORAGE_KEY = 'taiwan_rich4_draft_v2';
@@ -142,7 +144,11 @@ export class GameState {
           : [],
         hallOfFame: preserveLifetime?.collection?.hallOfFame
           ? [...preserveLifetime.collection.hallOfFame]
-          : []
+          : [],
+        dateMemories: preserveLifetime?.collection?.dateMemories
+          ? deepClone(preserveLifetime.collection.dateMemories)
+          : [],
+        bondPoints: preserveLifetime?.collection?.bondPoints || 0
       },
       customQuizzes: preserveLifetime?.customQuizzes
         ? deepClone(preserveLifetime.customQuizzes)
@@ -199,7 +205,14 @@ export class GameState {
           ...parsed,
           tiles: freshTiles,
           grandBuildings: parsed.grandBuildings && typeof parsed.grandBuildings === 'object' ? parsed.grandBuildings : {},
-          settings: { reducedMotion: false, ...(parsed.settings || {}) }
+          settings: { reducedMotion: false, ...(parsed.settings || {}) },
+          collection: {
+            charactersMet: [],
+            hallOfFame: [],
+            ...(parsed.collection || {}),
+            dateMemories: Array.isArray(parsed.collection?.dateMemories) ? parsed.collection.dateMemories : [],
+            bondPoints: Number.isFinite(parsed.collection?.bondPoints) ? parsed.collection.bondPoints : 0
+          }
         };
         // 確保方向與最新規則一致
         this.state.players.forEach((p, idx) => {
@@ -283,7 +296,9 @@ export class GameState {
       settings: this.state.settings,
       collection: {
         charactersMet: this.state.collection.charactersMet,
-        hallOfFame: [record, ...this.state.collection.hallOfFame].slice(0, 12)
+        hallOfFame: [record, ...this.state.collection.hallOfFame].slice(0, 12),
+        dateMemories: this.state.collection.dateMemories || [],
+        bondPoints: this.state.collection.bondPoints || 0
       },
       customQuizzes: this.state.customQuizzes,
       stats: { totalMoves: this.state.stats.totalMoves }
@@ -456,14 +471,15 @@ export class GameState {
       }
     }
 
-    // 3. 同格約會事件（停在對方同一格）
-    if (toPos === other.pos) {
-      const dateEvt = this.pickDateEvent(false);
-      stepQueue.push({ kind: 'date', event: dateEvt, resolved: false });
+    // 3. 同格約會事件（停在對方同一格：依地點匹配情境＋情侶過路費 5 折）
+    const landedTile = this.state.tiles[toPos];
+    const isSameTileDate = toPos === other.pos;
+    if (isSameTileDate) {
+      const dateEvt = this.pickDateEvent(landedTile, false);
+      stepQueue.push({ kind: 'date', tileId: toPos, event: dateEvt, resolved: false, result: null });
     }
 
     // 4. 依停留格子加入待決結算（一次性經濟效果此刻結算，彈窗只做展示與確認）
-    const landedTile = this.state.tiles[toPos];
     if (landedTile.type === 'start') {
       const bonus = this.passStartBonus(actorIdx, false);
       actor.laps = (actor.laps || 0) + 1;
@@ -509,7 +525,7 @@ export class GameState {
     } else if (landedTile.owner === actorIdx) {
       stepQueue.push({ kind: 'ownLand', tileId: toPos, justBought: false });
     } else {
-      const pay = this.payToll(toPos, actorIdx, false);
+      const pay = this.payToll(toPos, actorIdx, false, { discountRate: isSameTileDate ? 0.5 : 1 });
       const ownerName = this.state.players[landedTile.owner].name;
       const gb = this.getGrandBuildingForTile(toPos);
       stepQueue.push({
@@ -649,35 +665,139 @@ export class GameState {
     return evt;
   }
 
-  pickDateEvent(shouldEmit = true) {
-    const tpl = DATE_EVENTS[Math.floor(Math.random() * DATE_EVENTS.length)];
+  getDateBondInfo() {
+    const points = this.state.collection?.bondPoints || 0;
+    let cur = DATE_BOND_LEVELS[0];
+    for (const lv of DATE_BOND_LEVELS) {
+      if (points >= lv.minPoints) cur = lv;
+    }
+    const nextLevel = DATE_BOND_LEVELS.find((lv) => lv.level === cur.level + 1) || null;
+    return {
+      points,
+      level: cur.level,
+      title: cur.title,
+      moneyMult: cur.moneyMult,
+      perk: cur.perk,
+      nextLevel
+    };
+  }
+
+  pickDateEvent(tile = null, shouldEmit = true) {
+    // 相容舊呼叫 pickDateEvent(false)
+    let resolvedTile = tile;
+    let emitFlag = shouldEmit;
+    if (typeof tile === 'boolean') {
+      emitFlag = tile;
+      resolvedTile = null;
+    }
+    const tpl = pickDateScenario(resolvedTile);
     this.state.stats.lastDateEvent = tpl;
-    if (shouldEmit) this.emit();
+    if (emitFlag) this.emit();
     return tpl;
   }
 
-  resolveDateOption(option, actorIdx) {
-    if (!this.canMutateData()) return false;
+  resolveDateOption(option, actorIdx, tileId = null, eventMeta = null, { forceSurpriseIdx = null } = {}) {
+    if (!this.canMutateData() || !option) return null;
     const actor = this.state.players[actorIdx];
     const other = this.state.players[1 - actorIdx];
+    const tile = this.state.tiles[tileId ?? actor.pos] || this.state.tiles[actor.pos];
+
+    let outcome = option;
+    if (Array.isArray(option.surprisePool) && option.surprisePool.length > 0) {
+      const idx =
+        forceSurpriseIdx !== null && option.surprisePool[forceSurpriseIdx]
+          ? forceSurpriseIdx
+          : Math.floor(Math.random() * option.surprisePool.length);
+      outcome = option.surprisePool[idx];
+    }
+
+    const beforeBond = this.getDateBondInfo();
+    const mult = beforeBond.moneyMult || 1;
+    const scaleCash = (v) => (v > 0 ? Math.round((v * mult) / 10) * 10 : 0);
+
+    const selfCost = outcome.selfCost || 0;
+    const selfPaid = Math.min(actor.money, selfCost);
+    const bothCash = scaleCash(outcome.bothMoney || 0);
+    const otherBonus = scaleCash(outcome.otherMoney || 0);
+
+    actor.money = Math.max(0, actor.money - selfPaid); // 不觸發破產
+    if (bothCash > 0) {
+      actor.money += bothCash;
+      other.money += bothCash;
+    }
+    if (otherBonus > 0) {
+      other.money += otherBonus;
+    }
+    const bothItem = outcome.bothItem || null;
+    if (bothItem) {
+      actor.items[bothItem] = (actor.items[bothItem] || 0) + 1;
+      other.items[bothItem] = (other.items[bothItem] || 0) + 1;
+    }
+    const xp = outcome.xp || 0;
+    if (xp > 0) {
+      this.awardXp(actorIdx, xp);
+      this.awardXp(1 - actorIdx, xp);
+    }
+
     actor.datesCount += 1;
     other.datesCount += 1;
-    if (option.selfCost) actor.money = Math.max(0, actor.money - option.selfCost);
-    if (option.bothMoney) {
-      actor.money += option.bothMoney;
-      other.money += option.bothMoney;
+    const bondGain = outcome.bondGain || 1;
+    if (!Array.isArray(this.state.collection.dateMemories)) {
+      this.state.collection.dateMemories = [];
     }
-    if (option.bothItem) {
-      actor.items[option.bothItem] = (actor.items[option.bothItem] || 0) + 1;
-      other.items[option.bothItem] = (other.items[option.bothItem] || 0) + 1;
-    }
-    if (option.xp) {
-      this.awardXp(actorIdx, option.xp);
-      this.awardXp(1 - actorIdx, option.xp);
-    }
-    this.addLog(`【同格約會】${option.desc}`, 'date');
+    this.state.collection.bondPoints = (this.state.collection.bondPoints || 0) + bondGain;
+    const afterBond = this.getDateBondInfo();
+    const leveledUpBond = afterBond.level > beforeBond.level;
+
+    const itemLabel = bothItem === 'dice2' ? '雙骰卡 ×1' : bothItem === 'tollFree' ? '免過路費卡 ×1' : '';
+    const outcomeTitle = outcome.outcomeTitle || option.label;
+    const desc = outcome.desc || '';
+
+    const memory = {
+      id: `dm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      day: this.state.day,
+      dateString: this.currentDateString,
+      seasonName: this.state.seasonName,
+      tileId: tile?.id ?? 0,
+      tileName: tile?.name || '台灣環島路',
+      region: tile?.region || 'special',
+      eventTitle: eventMeta?.title || '同格約會',
+      optionTag: option.tag || '約會',
+      choiceLabel: option.label,
+      outcomeTitle,
+      desc,
+      actorName: actor.name
+    };
+    this.state.collection.dateMemories = [memory, ...this.state.collection.dateMemories].slice(0, 40);
+
+    const actorDelta = bothCash - selfPaid;
+    const otherDelta = bothCash + otherBonus;
+    const result = {
+      optionTag: option.tag || '約會',
+      choiceLabel: option.label,
+      outcomeTitle,
+      desc,
+      liaoLine: outcome.liaoLine || '這趟跟妳一起真的超開心！',
+      bingLine: outcome.bingLine || '下一站也別開太快喔～',
+      selfPaid,
+      actorDelta,
+      otherDelta,
+      actorName: actor.name,
+      otherName: other.name,
+      bothItem,
+      itemLabel,
+      xp,
+      bondGain,
+      beforeBond,
+      afterBond,
+      leveledUpBond,
+      tileName: tile?.name || '台灣環島路'
+    };
+
+    const logBond = leveledUpBond ? `（默契升級 Lv${afterBond.level} ${afterBond.title}！）` : `（默契 +${bondGain}）`;
+    this.addLog(`【同格約會・${memory.tileName}】${outcomeTitle}：${desc}${logBond}`, 'date');
     this.emit();
-    return true;
+    return result;
   }
 
   passStartBonus(playerIdx, shouldEmit = true) {
@@ -966,24 +1086,30 @@ export class GameState {
     return true;
   }
 
-  payToll(tileId, payerIdx, shouldEmit = true) {
+  payToll(tileId, payerIdx, shouldEmit = true, { discountRate = 1 } = {}) {
     const tile = this.state.tiles[tileId];
     const payer = this.state.players[payerIdx];
-    if (!tile || tile.owner === null || tile.owner === payerIdx) return { paid: 0, usedPass: false };
+    if (!tile || tile.owner === null || tile.owner === payerIdx) {
+      return { paid: 0, usedPass: false, originalToll: 0, savedByDate: 0, dateDiscount: false };
+    }
     const owner = this.state.players[tile.owner];
-    const toll = this.getTollAmount(tile);
+    const rawToll = this.getTollAmount(tile);
+    const isDiscounted = discountRate < 1;
+    const toll = isDiscounted ? Math.round((rawToll * discountRate) / 10) * 10 : rawToll;
+    const savedByDate = Math.max(0, rawToll - toll);
     if (payer.items.tollFree > 0) {
       payer.items.tollFree -= 1;
-      this.addLog(`${payer.name} 使用「免過路費卡」，省下給 ${owner.name} 的 $${toll.toLocaleString()}！`, 'good');
+      this.addLog(`${payer.name} 使用「免過路費卡」，省下給 ${owner.name} 的 $${rawToll.toLocaleString()}！`, 'good');
       if (shouldEmit) this.emit();
-      return { paid: 0, usedPass: true, originalToll: toll };
+      return { paid: 0, usedPass: true, originalToll: rawToll, savedByDate: 0, dateDiscount: false };
     }
     const actual = Math.min(payer.money, toll);
     payer.money = Math.max(0, payer.money - actual); // 不觸發破產
     owner.money += actual;
-    this.addLog(`${payer.name} 支付「${tile.name}」過路費 $${actual.toLocaleString()} 給 ${owner.name}。`, 'bad');
+    const discNote = isDiscounted ? `（同格約會情侶價 5 折，省 $${savedByDate.toLocaleString()}！）` : '';
+    this.addLog(`${payer.name} 支付「${tile.name}」過路費 $${actual.toLocaleString()} 給 ${owner.name}${discNote}。`, 'bad');
     if (shouldEmit) this.emit();
-    return { paid: actual, usedPass: false, originalToll: toll };
+    return { paid: actual, usedPass: false, originalToll: rawToll, savedByDate, dateDiscount: isDiscounted };
   }
 
   drawChanceCard(playerIdx, shouldEmit = true) {

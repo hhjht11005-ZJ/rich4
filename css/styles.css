@@ -1173,6 +1173,212 @@ body {
 .date-heart {
   font-size: 26px;
   color: var(--yes-pink);
+  animation: heart-beat 1.2s ease-in-out infinite;
+}
+
+@keyframes heart-beat {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+}
+
+.date-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.date-loc-pill,
+.date-bond-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--wood-dark);
+}
+
+.date-loc-pill {
+  background: #fff8de;
+  color: var(--ink-dark);
+}
+
+.date-bond-pill {
+  background: #ffe3ee;
+  color: #8f1d4c;
+  border-color: #a63462;
+}
+
+.date-opt-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+}
+
+.date-opt-btn.tone-treat {
+  background: #fff7e6;
+}
+
+.date-opt-btn.tone-surprise {
+  background: #fef1f6;
+}
+
+.date-opt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.date-opt-tag {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1.2px solid rgba(61, 33, 12, 0.35);
+  color: #fff;
+  background: var(--yes-pink);
+  flex-shrink: 0;
+}
+
+.date-opt-tag.tone-treat {
+  background: var(--go-orange);
+}
+
+.date-opt-tag.tone-surprise {
+  background: #805ad5;
+}
+
+.date-opt-sum {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+
+.date-dialogue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.8px solid var(--wood-trim);
+  margin-bottom: 9px;
+}
+
+.date-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.38;
+}
+
+.date-speaker {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #fff;
+  padding: 1px 6px;
+  border-radius: 5px;
+  margin-top: 1px;
+}
+
+.date-speaker.p0 {
+  background: var(--p0-blue);
+}
+
+.date-speaker.p1 {
+  background: var(--p1-red);
+}
+
+.date-discount-pill {
+  margin: 6px 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #ffe9f2;
+  border: 1.6px solid #c94879;
+  color: #7d1941;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bond-card {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fff5f9, #ffe4ef);
+  border: 2px solid #b54572;
+  margin-bottom: 9px;
+}
+
+.bond-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #6b1438;
+}
+
+.bond-card-perk {
+  font-size: 11.5px;
+  color: #822b4f;
+  margin: 3px 0 6px;
+  font-weight: 700;
+}
+
+.bond-bar-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(181, 69, 114, 0.2);
+  overflow: hidden;
+  border: 1px solid rgba(107, 20, 56, 0.25);
+}
+
+.bond-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f26d9e, #f5a623);
+  transition: width 0.25s ease;
+}
+
+.date-memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.date-memory-card {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #fffdf5;
+  border: 1.8px solid var(--wood-trim);
+  box-shadow: 0 2px 0 rgba(61, 33, 12, 0.16);
+}
+
+.date-memory-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  margin-bottom: 3px;
+}
+
+.date-memory-card strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink-dark);
+  margin-bottom: 2px;
+}
+
+.date-memory-card p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
 }
 
 .char-row {
@@ -1437,11 +1643,23 @@ body {
   }
 
   .p-money {
-    font-size: 13.5px;
+    font-size: clamp(12px, 3.3vw, 13.5px);
+    white-space: nowrap;
   }
 
   .p-sub-line {
-    font-size: 10px;
+    font-size: 9.8px;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .p-rolls-txt {
+    display: none;
+  }
+
+  .tab-btn {
+    padding: 4px 5px;
+    font-size: 10.8px;
   }
 
   .p-dir {

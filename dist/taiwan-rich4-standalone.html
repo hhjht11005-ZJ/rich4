@@ -1182,6 +1182,212 @@ body {
 .date-heart {
   font-size: 26px;
   color: var(--yes-pink);
+  animation: heart-beat 1.2s ease-in-out infinite;
+}
+
+@keyframes heart-beat {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.18); }
+}
+
+.date-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.date-loc-pill,
+.date-bond-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--wood-dark);
+}
+
+.date-loc-pill {
+  background: #fff8de;
+  color: var(--ink-dark);
+}
+
+.date-bond-pill {
+  background: #ffe3ee;
+  color: #8f1d4c;
+  border-color: #a63462;
+}
+
+.date-opt-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+}
+
+.date-opt-btn.tone-treat {
+  background: #fff7e6;
+}
+
+.date-opt-btn.tone-surprise {
+  background: #fef1f6;
+}
+
+.date-opt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.date-opt-tag {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1.2px solid rgba(61, 33, 12, 0.35);
+  color: #fff;
+  background: var(--yes-pink);
+  flex-shrink: 0;
+}
+
+.date-opt-tag.tone-treat {
+  background: var(--go-orange);
+}
+
+.date-opt-tag.tone-surprise {
+  background: #805ad5;
+}
+
+.date-opt-sum {
+  font-size: 11px;
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+
+.date-dialogue {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.8px solid var(--wood-trim);
+  margin-bottom: 9px;
+}
+
+.date-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.38;
+}
+
+.date-speaker {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #fff;
+  padding: 1px 6px;
+  border-radius: 5px;
+  margin-top: 1px;
+}
+
+.date-speaker.p0 {
+  background: var(--p0-blue);
+}
+
+.date-speaker.p1 {
+  background: var(--p1-red);
+}
+
+.date-discount-pill {
+  margin: 6px 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #ffe9f2;
+  border: 1.6px solid #c94879;
+  color: #7d1941;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.bond-card {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fff5f9, #ffe4ef);
+  border: 2px solid #b54572;
+  margin-bottom: 9px;
+}
+
+.bond-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #6b1438;
+}
+
+.bond-card-perk {
+  font-size: 11.5px;
+  color: #822b4f;
+  margin: 3px 0 6px;
+  font-weight: 700;
+}
+
+.bond-bar-track {
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(181, 69, 114, 0.2);
+  overflow: hidden;
+  border: 1px solid rgba(107, 20, 56, 0.25);
+}
+
+.bond-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f26d9e, #f5a623);
+  transition: width 0.25s ease;
+}
+
+.date-memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.date-memory-card {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #fffdf5;
+  border: 1.8px solid var(--wood-trim);
+  box-shadow: 0 2px 0 rgba(61, 33, 12, 0.16);
+}
+
+.date-memory-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  margin-bottom: 3px;
+}
+
+.date-memory-card strong {
+  display: block;
+  font-size: 12.5px;
+  color: var(--ink-dark);
+  margin-bottom: 2px;
+}
+
+.date-memory-card p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
 }
 
 .char-row {
@@ -1446,11 +1652,23 @@ body {
   }
 
   .p-money {
-    font-size: 13.5px;
+    font-size: clamp(12px, 3.3vw, 13.5px);
+    white-space: nowrap;
   }
 
   .p-sub-line {
-    font-size: 10px;
+    font-size: 9.8px;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .p-rolls-txt {
+    display: none;
+  }
+
+  .tab-btn {
+    padding: 4px 5px;
+    font-size: 10.8px;
   }
 
   .p-dir {
@@ -1657,7 +1875,7 @@ body {
               <span class="p-rolls"></span>
             </div>
             <div class="p-money">$18,000</div>
-            <div class="p-sub-line"><span class="p-meta">Lv1 · 今日 3/3</span><span class="p-sub">0地</span></div>
+            <div class="p-sub-line"><span class="p-meta"><span class="p-lv">Lv1</span><span class="p-rolls-txt"> · 今日 3/3</span></span><span class="p-sub">0地</span></div>
           </div>
         </div>
 
@@ -1698,7 +1916,7 @@ body {
               <span class="p-badge-dot" style="background:#D63638"></span>
             </div>
             <div class="p-money">$18,000</div>
-            <div class="p-sub-line"><span class="p-meta">Lv1 · 今日 3/3</span><span class="p-sub">0地</span></div>
+            <div class="p-sub-line"><span class="p-meta"><span class="p-lv">Lv1</span><span class="p-rolls-txt"> · 今日 3/3</span></span><span class="p-sub">0地</span></div>
           </div>
         </div>
       </div>
@@ -2229,6 +2447,12 @@ const SEASON_CONFIG = {
   daysPerSeason: 30,
   priceIndices: [1.0, 1.2, 1.5, 1.8]
 };
+const DATE_BOND_LEVELS = [
+  { level: 1, minPoints: 0,  title: '初遇旅伴',     moneyMult: 1.0,  perk: '同格約會享對手地產過路費 5 折' },
+  { level: 2, minPoints: 3,  title: '夜市好拍檔',   moneyMult: 1.15, perk: '同格約會旅費獎金 +15%' },
+  { level: 3, minPoints: 7,  title: '環島默契王',   moneyMult: 1.3,  perk: '同格約會旅費獎金 +30%' },
+  { level: 4, minPoints: 12, title: '台灣神仙眷侶', moneyMult: 1.5,  perk: '同格約會旅費獎金 +50%' }
+];
 
 
 // === js/data/cardsData.js ===
@@ -2391,34 +2615,712 @@ const PASS_BY_EVENTS = [
   { mood: 'quarrel', sprite: 'dog', title: '擦身・忘記帶安全帽內襯', text: '互相碎唸一頓，只好順路各自買小物補血！' }
 ];
 const DATE_EVENTS = [
+  // ── 8 個經典地標專屬約會情境 ──
   {
-    id: 'date_1',
-    title: '同格約會・夜市牽手吃一輪',
-    text: '兩台愛車同時停在同一個景點！正好一起逛夜市吹吹晚風。',
+    id: 'date_101',
+    tileIds: [2],
+    title: '台北101・高空景觀台看夜景',
+    text: '水泥灰 Civic 11 剛停好，就看到黑色 150 在信義區街角閃雙黃燈！難得同時來到台北 101，乾脆一起衝上景觀台看萬家燈火。',
     options: [
-      { label: '甜蜜合照打卡（各得 +$900 / +50 XP）', bothMoney: 900, xp: 50, desc: '獲得超讚紀念照與滿滿旅遊能量！' },
-      { label: '大請客吃豪華海鮮（自己 -$600、各 +80 XP）', selfCost: 600, xp: 80, desc: '吃得超級滿足，默契經驗值暴增！' }
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '金色阻尼器前雙人打卡',
+        summary: '各 +$950 · +50 XP · 默契 +1',
+        bothMoney: 950, xp: 50, bondGain: 1,
+        outcomeTitle: '雲端放閃照片成功！',
+        desc: '兩人靠在 660 公噸大金球旁比愛心，路人幫拍的構圖意外超像雜誌封面！',
+        liaoLine: '這張直接設成手機鎖屏，不準反對！',
+        bingLine: '好啦看在你沒拍我閉眼，准你存相簿～'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '搶買高空雙人紀念套票',
+        summary: '自己 -$600 · 對方 +$800 · 雙方 +80 XP · 默契 +2',
+        selfCost: 600, otherMoney: 800, xp: 80, bondGain: 2,
+        outcomeTitle: 'VIP 窗邊夜景席！',
+        desc: '主動包辦門票和紀念飲料，兩人坐在窗邊一路聊到台北夜景亮燈。',
+        liaoLine: '停車費我都付了，這場我請客剛剛好。',
+        bingLine: '耶～下次去夜市換我買雞排補償你！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '猜對今晚煙火試放方向',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1450, xp: 60, bondGain: 2,
+            outcomeTitle: '猜中！獲贈觀景台禮券',
+            desc: '兩人默契指向同一側，剛好遇上館方快閃有獎活動抱回大禮包！',
+            liaoLine: '不愧是我們，方向感完全同步！',
+            bingLine: '早說我騎車認路很準吧，快分紅～'
+          },
+          {
+            bothMoney: 420, xp: 90, bondGain: 2,
+            outcomeTitle: '猜錯方向卻遇見彩虹晚霞',
+            desc: '雖然沒等到試放，但轉角意外看見粉橘色夕陽灑滿信義區，超值得！',
+            liaoLine: '沒有煙火，這片晚霞好像更讚耶。',
+            bingLine: '嗯！以後每年都要再來拍一次喔。'
+          }
+        ]
+      }
     ]
   },
   {
-    id: 'date_2',
-    title: '同格約會・夕陽咖啡時間',
-    text: '水泥灰 Civic 11 旁停著黑色 150，兩人在景觀咖啡廳巧遇看海！',
+    id: 'date_jiufen',
+    tileIds: [4],
+    title: '九份老街・山城紅燈籠芋圓約會',
+    text: '霧氣緩緩飄過基隆山，紅燈籠一盞盞亮起，兩人在石階旁同時認出彼此的愛車。來一碗熱騰騰的手工芋圓吧！',
     options: [
-      { label: '點雙人下午茶（各得 +$600 / +60 XP）', bothMoney: 600, xp: 60, desc: '悠閒看夕陽聊下一站想去哪。' },
-      { label: '順便買伴手禮（自己 -$500、雙方拿雙骰卡）', selfCost: 500, bothItem: 'dice2', xp: 40, desc: '戰利品滿滿，下次出發跑得更快！' }
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '燈籠海階梯牽手散步',
+        summary: '各 +$850 · +50 XP · 默契 +1',
+        bothMoney: 850, xp: 50, bondGain: 1,
+        outcomeTitle: '神隱少女氛圍滿點！',
+        desc: '趁著人潮空檔拍下超美背影照，老闆還熱情多送兩匙地瓜圓！',
+        liaoLine: '走慢一點啦，霧氣配燈籠超像拍電影。',
+        bingLine: '幫我抓好安全帽，等一下我要吃雙倍芋圓！'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '包場海景茶樓配芋圓',
+        summary: '自己 -$550 · 雙方雙骰卡 ×1 · +80 XP · 默契 +2',
+        selfCost: 550, bothItem: 'dice2', xp: 80, bondGain: 2,
+        outcomeTitle: '茶香配山海能量滿格！',
+        desc: '一邊吹山風喝熱高山茶，一邊規劃好下一站順風加速路線。',
+        liaoLine: '看海喝茶太舒服，差點不想開車下山了。',
+        bingLine: '謝謝請客～這張雙骰卡我們一起衝下一站！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '挑戰盲猜芋圓口味',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1300, xp: 60, bondGain: 2,
+            outcomeTitle: '全部答對！老闆招待伴手禮',
+            desc: '芋頭、地瓜、抹茶通通秒猜中，老闆開心送出滿袋名產兌換券！',
+            liaoLine: '吃貨的直覺果然從來不會出錯。',
+            bingLine: '那當然，我平時夜市功課做很足的！'
+          },
+          {
+            bothMoney: 380, xp: 90, bondGain: 2,
+            outcomeTitle: '誤把紫薯猜成芋頭笑翻',
+            desc: '雖然猜錯一顆，但兩人在茶樓笑到眼淚快掉出來，回憶無價！',
+            liaoLine: '哈哈這個紫紫的真的長得超像嘛！',
+            bingLine: '罰你下一碗全部幫我挑好地瓜圓～'
+          }
+        ]
+      }
     ]
   },
   {
-    id: 'date_3',
-    title: '同格約會・街角轉蛋大挑戰',
-    text: '停好車發現超可愛的台灣地標扭蛋機，乾脆一起來抽一顆！',
+    id: 'date_jiaoxi',
+    tileIds: [6],
+    title: '礁溪溫泉・美人湯泡腳暖心時光',
+    text: '開／騎過雪山與北宜累了一整天，兩人居然同時停進礁溪溫泉廣場！先一起泡泡碳酸氫鈉美人湯放鬆一下吧。',
     options: [
-      { label: '幸運抽中隱藏版（各得 +$1,200 / +45 XP）', bothMoney: 1200, xp: 45, desc: '手氣大爆發，立刻變賣重複款回本！' },
-      { label: '交換收藏徽章（各 +70 XP）', bothMoney: 0, xp: 70, desc: '收集冊多了一份共同回憶！' }
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '並排泡腳拍蒸汽暖照',
+        summary: '各 +$800 · +50 XP · 默契 +1',
+        bothMoney: 800, xp: 50, bondGain: 1,
+        outcomeTitle: '暖呼呼充飽電！',
+        desc: '腳丫暖起來瞬間忘記旅途疲勞，還分享了一杯冰涼溫泉番茄汁。',
+        liaoLine: '哇，開長途後泡腳真的整個人活過來。',
+        bingLine: '吹了一整路風，現在超級療癒～'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '升級溫泉蛋＋雙人足湯券',
+        summary: '自己 -$500 · 對方 +$700 · 雙方 +80 XP · 默契 +2',
+        selfCost: 500, otherMoney: 700, xp: 80, bondGain: 2,
+        outcomeTitle: '溫泉蛋配蔥油餅太享受！',
+        desc: '貼心多買幾顆半熟溫泉蛋和熱毛巾，旅伴心情好到飛起來。',
+        liaoLine: '小心燙喔，這顆流心最漂亮的留給你。',
+        bingLine: '欸突然這麼溫柔，我會加倍珍惜的啦！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '溫泉魚咬腳挑戰賽',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothItem: 'tollFree', xp: 60, bondGain: 2,
+            outcomeTitle: '淡定撐過三分鐘！獲贈通行券',
+            desc: '兩人笑歸笑居然同時撐完挑戰，老闆笑稱太有默契，送出免過路費卡！',
+            liaoLine: '剛開始超級癢，幸好有你一起撐住。',
+            bingLine: '我的腳應該比較受小魚歡迎吧哈哈！'
+          },
+          {
+            bothMoney: 420, xp: 90, bondGain: 2,
+            outcomeTitle: '兩秒同時彈腳笑成一團',
+            desc: '小魚一靠近兩人同時大叫把腳抽出來，全場遊客都被逗笑了！',
+            liaoLine: '這比被土狗追還刺激耶！',
+            bingLine: '哈哈哈不准把剛才那段影片發給別人！'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_brown',
+    tileIds: [13],
+    title: '伯朗大道・稻浪單車並肩漫遊',
+    text: '筆直的田間小路沒有半根電線桿，金黃稻浪在微風中翻滾。Civic 11 和黑 150 同時停在入口，一起換騎協力車兜風吧！',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '稻田邊拍陽光跳躍照',
+        summary: '各 +$900 · +50 XP · 默契 +1',
+        bothMoney: 900, xp: 50, bondGain: 1,
+        outcomeTitle: '青春感爆棚明信片！',
+        desc: '藍天配翠綠稻海怎麼拍都零死角，兩人連拍十幾張都捨不得刪。',
+        liaoLine: '預備——三、二、一，跳！哇這張超帥！',
+        bingLine: '這次真的沒拍歪耶，你攝影技術進步了喔～'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '請吃池上便當＋電動敞篷車',
+        summary: '自己 -$600 · 雙方雙骰卡 ×1 · +80 XP · 默契 +2',
+        selfCost: 600, bothItem: 'dice2', xp: 80, bondGain: 2,
+        outcomeTitle: '台東慢活 VIP 旅程！',
+        desc: '木片池上便當香氣撲鼻，不用流汗踩踏板直接輕鬆繞完稻田！',
+        liaoLine: '坐車吹風吃便當才是環島正確打開方式。',
+        bingLine: '耶～雞腿便當好好吃，等一下換我幫你剝橘子！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '尋找隱藏版幸運大樹',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1350, xp: 60, bondGain: 2,
+            outcomeTitle: '發現秘境攝影點獲小紅包！',
+            desc: '剛好遇上在地農會取材徵稿，兩人的單車剪影照當場被買下授權！',
+            liaoLine: '我們隨手拍居然也能賺到旅費！',
+            bingLine: '這叫旅遊界的天生模特兒懂不懂～'
+          },
+          {
+            bothMoney: 400, xp: 90, bondGain: 2,
+            outcomeTitle: '騎錯小路卻遇到超萌小牛',
+            desc: '雖然多繞了一大圈，但路邊牧場的小牛探頭看兩人，可愛度爆表！',
+            liaoLine: '繞遠路果然藏著最可愛的驚喜。',
+            bingLine: '下次還想跟你一起把花東每條小路都騎完！'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_kenting',
+    tileIds: [19, 20],
+    title: '南國墾丁・海風與燈塔日落',
+    text: '陽光、白沙、純白鵝鑾鼻燈塔配上一望無際的藍海！兩人在國境之南再度同格相遇，怎能不來場熱帶小約會？',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '海邊夕陽愛心剪影',
+        summary: '各 +$900 · +50 XP · 默契 +1',
+        bothMoney: 900, xp: 50, bondGain: 1,
+        outcomeTitle: '南國日落超級浪漫！',
+        desc: '金紅色餘暉染滿整個海平面，浪聲替這段環島日記按下最溫柔的節拍。',
+        liaoLine: '南台灣的天氣真的無敵，看夕陽看到發呆。',
+        bingLine: '海風吹得頭髮亂七八糟，但跟你一起就很開心！'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '請喝芒果冰沙＋墨鏡情侶款',
+        summary: '自己 -$600 · 對方 +$800 · 雙方 +80 XP · 默契 +2',
+        selfCost: 600, otherMoney: 800, xp: 80, bondGain: 2,
+        outcomeTitle: '消暑度假風全開！',
+        desc: '冰涼芒果冰沙配新墨鏡，兩人在墾丁大街走路都有風。',
+        liaoLine: '太陽這麼烈，這杯最大的給你先喝一口！',
+        bingLine: '哇超甜超冰！戴墨鏡拍照簡直巨星出場～'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '沙灘套圈圈默契對決',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1500, xp: 60, bondGain: 2,
+            outcomeTitle: '連中三圈！抱回最大獎玩偶',
+            desc: '兩人一左一右同時套中頭獎格子，攤位老闆傻眼直呼情侶加成太誇張！',
+            liaoLine: '手感來了連落山風都幫我們吹進去！',
+            bingLine: '太強了吧！這隻玩偶要放在你的 Civic 後座！'
+          },
+          {
+            bothMoney: 380, xp: 90, bondGain: 2,
+            outcomeTitle: '全數落空獲贈可愛貝殼吊飾',
+            desc: '雖然沒套中大獎，但兩人互相嘲笑姿勢歪掉，還是拿了可愛紀念品。',
+            liaoLine: '一定是海風太大把我的圈圈吹歪了啦！',
+            bingLine: '少來～明明你剛剛丟超偏哈哈！'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_kaohsiung',
+    tileIds: [22, 23],
+    title: '港都高雄・旋轉橋與蓮池潭散步',
+    text: '高雄港的微風吹過紅磚倉庫與蓮池潭雙塔，兩台愛車不約而同停在同一格！正好一起欣賞大港橋緩緩旋轉。',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '港邊看大港橋旋轉合影',
+        summary: '各 +$900 · +50 XP · 默契 +1',
+        bothMoney: 900, xp: 50, bondGain: 1,
+        outcomeTitle: '港都電影海報誕生！',
+        desc: '白色橋身配藍天白雲倒映港灣，逛完再去龍虎塔討個平安好彩頭。',
+        liaoLine: '記住口訣喔，龍口進、虎口出，好運通通來！',
+        bingLine: '有你陪我逛港邊，今天一整天運氣肯定超好。'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '搭渡輪吃大碗公冰＋海鮮',
+        summary: '自己 -$600 · 雙方免過路費卡 ×1 · +80 XP · 默契 +2',
+        selfCost: 600, bothItem: 'tollFree', xp: 80, bondGain: 2,
+        outcomeTitle: '熱血港都美食補給站！',
+        desc: '海風配冰沙再逛完駁二文創小店，旅途好心情一路飆升！',
+        liaoLine: '高雄的冰沙份量真的沒在客氣，兩人分剛好。',
+        bingLine: '還順便拿到免過路費卡，太賺啦～'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '龍虎塔開運求籤小遊戲',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1400, xp: 60, bondGain: 2,
+            outcomeTitle: '雙雙抽到「上上大吉」！',
+            desc: '籤詩寫著「旅途平安、財源廣進」，立刻收到觀光活動好運獎金！',
+            liaoLine: '果然乖乖龍進虎出很靈驗！',
+            bingLine: '快把籤詩夾進收集冊當護身符！'
+          },
+          {
+            bothMoney: 420, xp: 90, bondGain: 2,
+            outcomeTitle: '抽到「慢遊為貴・多陪對方」',
+            desc: '雖然不是發財籤，但兩人看了忍不住相視而笑，乾脆牽手慢慢散步。',
+            liaoLine: '聽見沒？籤詩叫我不要開太快，要多陪你。',
+            bingLine: '好喔～那我的黑 150 也乖乖放慢速度！'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_tainan',
+    tileIds: [25, 26],
+    title: '府城台南・古蹟與夜市大胃王',
+    text: '紅磚古蹟的夕陽配上「大大武花」的熱鬧旗海！兩人在台南同格巧遇，這場府城美食約會絕對不能錯過。',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '赤崁樓紅磚牆甜蜜打卡',
+        summary: '各 +$850 · +50 XP · 默契 +1',
+        bothMoney: 850, xp: 50, bondGain: 1,
+        outcomeTitle: '古都微糖浪漫時光！',
+        desc: '順便點了台南微甜飲品解渴，連飲料都充滿甜甜的戀愛味道。',
+        liaoLine: '台南空氣聞起來都是香甜的耶！',
+        bingLine: '你點全糖我點微糖，中和起來剛剛好～'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '牛肉湯＋夜市一條龍請客',
+        summary: '自己 -$650 · 對方 +$900 · 雙方 +80 XP · 默契 +2',
+        selfCost: 650, otherMoney: 900, xp: 80, bondGain: 2,
+        outcomeTitle: '府城美食大滿貫！',
+        desc: '從溫體牛肉湯吃到棺材板與拔絲地瓜，兩人都撐到捧肚子笑不停。',
+        liaoLine: '今晚不用減肥了，台南好吃的東西太多啦！',
+        bingLine: '太幸福了吧！你是最棒的台南導遊～'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '挑戰台南美食口訣默契答',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothItem: 'dice2', xp: 65, bondGain: 2,
+            outcomeTitle: '答出「大大武花大武花」全中！',
+            desc: '攤主一聽兩人異口同聲唸對口訣，驚喜贈送加碼雙骰旅行好禮！',
+            liaoLine: '星期幾開哪間夜市，我早就倒背如流！',
+            bingLine: '耶～多虧我們平時最愛逛夜市！'
+          },
+          {
+            bothMoney: 450, xp: 90, bondGain: 2,
+            outcomeTitle: '唸成「武大郎花花」笑瘋攤主',
+            desc: '一個唸快一個搶拍結果大舌頭，攤主笑翻順便多塞幾顆地瓜球！',
+            liaoLine: '哈哈不要急著搶答，嘴都打結啦！',
+            bingLine: '管他的，地瓜球好吃才是最重要的！'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_mountain',
+    tileIds: [27, 29],
+    title: '山湖秘境・雲海茶香慢約會',
+    text: '高山霧氣、紅色小火車與碧綠湖面交織成明信片風景！兩人在這裡放慢油門與節奏，好好享受一段安靜美好的雙人時光。',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '湖畔／鐵道邊並肩看雲海',
+        summary: '各 +$900 · +50 XP · 默契 +1',
+        bothMoney: 900, xp: 50, bondGain: 1,
+        outcomeTitle: '森林系滿分合照！',
+        desc: '空氣中都是檜木與紅茶清香，每一張照片都像療癒系旅遊廣告。',
+        liaoLine: '深呼吸一口氣，感覺煩惱全部吹散了。',
+        bingLine: '以後有空我們每年都要安排一趟山林小旅行喔！'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '請喝阿薩姆紅茶配手做點心',
+        summary: '自己 -$550 · 雙方免過路費卡 ×1 · +80 XP · 默契 +2',
+        selfCost: 550, bothItem: 'tollFree', xp: 80, bondGain: 2,
+        outcomeTitle: '山林下午茶能量滿點！',
+        desc: '暖手紅茶配上湖風輕拂，老闆還貼心送了兩張沿途觀光優惠券。',
+        liaoLine: '這杯紅茶回甘超順，我幫你多買一罐帶回家。',
+        bingLine: '哇超貼心！這樣整路都不怕口渴了～'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '同步祈願好天氣',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1400, xp: 65, bondGain: 2,
+            outcomeTitle: '雲層瞬間散開！金光灑滿山谷',
+            desc: '剛許完願太陽就探出頭，剛好趕上最珍貴的黃金時刻還賺到旅拍獎金！',
+            liaoLine: '哇快看！整片山谷突然亮起來了！',
+            bingLine: '運氣也太好了吧，我們真的是晴男晴女組合！'
+          },
+          {
+            bothMoney: 400, xp: 90, bondGain: 2,
+            outcomeTitle: '小雨濛濛一起躲亭子喝熱茶',
+            desc: '意外遇見一場高山午後陣雨，兩人並肩聽雨聲聊天反而超級浪漫。',
+            liaoLine: '下雨也沒關係，躲在一起喝熱茶更舒服。',
+            bingLine: '對啊～放慢步調才叫真正的環島旅行！'
+          }
+        ]
+      }
+    ]
+  },
+
+  // ── 6 個區域與特殊格通用約會情境（涵蓋其餘全部地塊） ──
+  {
+    id: 'date_north',
+    regions: ['north'],
+    title: '北台灣漫遊・街角咖啡與散步',
+    text: '難得在北台灣同一站停下來！把 Civic 11 和黑 150 並排停好，找間溫馨老街小店坐下來歇歇腳。',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '老街招牌下輕鬆自拍',
+        summary: '各 +$750 · +50 XP · 默契 +1',
+        bothMoney: 750, xp: 50, bondGain: 1,
+        outcomeTitle: '都市小確幸紀錄完成！',
+        desc: '買了兩杯手沖咖啡與在地點心，替北台灣行程留下可愛注記。',
+        liaoLine: '這家街角咖啡意外好喝，記進口袋名單！',
+        bingLine: '嗯～等一下還可以順便逛逛旁邊的文創小店。'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '請客雙人點心盤與飲料',
+        summary: '自己 -$500 · 對方 +$650 · 雙方 +80 XP · 默契 +2',
+        selfCost: 500, otherMoney: 650, xp: 80, bondGain: 2,
+        outcomeTitle: '甜點補血雙人滿分！',
+        desc: '分享一塊溫熱蛋糕，順便討論下一段海岸線怎麼走最順。',
+        liaoLine: '最後一口草莓給你吃～',
+        bingLine: '算你識相！下次輪到我請你喝珍奶！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '老街轉蛋機一發入魂',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1300, xp: 60, bondGain: 2,
+            outcomeTitle: '轉出稀有台灣地標隱藏款！',
+            desc: '沒想到一抽就中金色限量款，路過收藏迷當場高價交換！',
+            liaoLine: '我們今天手氣旺到可以去買樂透了吧！',
+            bingLine: '太誇張啦，快把好運留到下一局！'
+          },
+          {
+            bothMoney: 360, xp: 90, bondGain: 2,
+            outcomeTitle: '轉到一模一樣的情侶款',
+            desc: '兩人笑翻居然連續轉到同一隻可愛小柴犬，一人掛一隻超剛好！',
+            liaoLine: '一隻放車鑰匙，一隻給你掛機車！',
+            bingLine: '可愛爆了～完全是命中注定的一對。'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_east',
+    regions: ['east'],
+    title: '花東海岸・太平洋兜風巧遇',
+    text: '藍色太平洋一路相伴！水泥灰 Civic 11 和黑 150 居然在同一個東部景點會合，快一起停下來聽聽海浪聲。',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '湛藍海平線前雙人比耶',
+        summary: '各 +$800 · +50 XP · 默契 +1',
+        bothMoney: 800, xp: 50, bondGain: 1,
+        outcomeTitle: '太平洋蔚藍系回憶！',
+        desc: '乾淨的海風與層次分明的藍海，把兩人的笑容襯得格外明亮。',
+        liaoLine: '花東的藍天怎麼拍都像套了濾鏡耶。',
+        bingLine: '這張我要傳回家炫耀我們玩得多開心！'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '買現切水果＋冰飲消暑',
+        summary: '自己 -$500 · 雙方雙骰卡 ×1 · +80 XP · 默契 +2',
+        selfCost: 500, bothItem: 'dice2', xp: 80, bondGain: 2,
+        outcomeTitle: '東岸公路元氣滿格！',
+        desc: '吃飽喝足心情大好，還順便獲贈下一段環島加速雙骰卡！',
+        liaoLine: '吃點冰西瓜，等一下沿著海線繼續衝。',
+        bingLine: '好啊，你開前面幫我看海景喔！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '海邊疊石頭祈願挑戰',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1350, xp: 60, bondGain: 2,
+            outcomeTitle: '七顆石頭一次站穩不倒！',
+            desc: '兩人默契輪流放石頭居然疊成一座小塔，引來旁邊遊客鼓掌歡呼！',
+            liaoLine: '我的平衡感配你的細心，無敵組合！',
+            bingLine: '許個願：下次再一起環島吃遍台灣！'
+          },
+          {
+            bothMoney: 380, xp: 90, bondGain: 2,
+            outcomeTitle: '第三顆就嘩啦啦倒光',
+            desc: '兩個人相視大笑乾脆改去撿心形石頭拍照，一樣超級滿足！',
+            liaoLine: '沒關係，這一定是太平洋的海風在鬧脾氣。',
+            bingLine: '哈哈至少這顆愛心石頭超標準的！'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_south',
+    regions: ['south'],
+    title: '熱帶南台灣・冰品與海風約會',
+    text: '南台灣的陽光熱情又燦爛！兩人在同一站遇見彼此，趕快找間涼爽的冰店或古厝蔭下聊聊天。',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '陽光街角墨鏡雙人拍',
+        summary: '各 +$800 · +50 XP · 默契 +1',
+        bothMoney: 800, xp: 50, bondGain: 1,
+        outcomeTitle: '南國夏日大片完成！',
+        desc: '耀眼日光加上俏皮表情，收集冊裡又多了一張超高能量合照。',
+        liaoLine: '這張陽光打超剛好，帥度直接加十分。',
+        bingLine: '好啦我們兩個都是主角，分不出勝負～'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '大方請吃綠豆蒜／芒果挫冰',
+        summary: '自己 -$500 · 對方 +$700 · 雙方 +80 XP · 默契 +2',
+        selfCost: 500, otherMoney: 700, xp: 80, bondGain: 2,
+        outcomeTitle: '透心涼甜蜜加倍！',
+        desc: '一口挫冰消散所有暑氣，邊吃邊笑討論等一下還要吃哪攤。',
+        liaoLine: '我把黑糖多淋了一圈，是不是超懂你？',
+        bingLine: '超懂！這碗根本一百分滿分！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '抽一支南國幸運冰棒',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1350, xp: 60, bondGain: 2,
+            outcomeTitle: '雙雙咬出「再來一支」中獎！',
+            desc: '兩個人同一秒驚呼看冰棒棍，連店長都驚呆加送觀光獎勵金！',
+            liaoLine: '這機率也太神奇了吧！',
+            bingLine: '太棒啦，我們果然是超級幸運組！'
+          },
+          {
+            bothMoney: 380, xp: 90, bondGain: 2,
+            outcomeTitle: '冰棒沒中卻抽到溫馨金句',
+            desc: '木棒上寫著「一起吃的冰最甜」，兩人拍了照留作紀念。',
+            liaoLine: '好吧，這句話說得挺有道理的。',
+            bingLine: '甜滋滋的，比再來一支還讓人開心！'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_west',
+    regions: ['west'],
+    title: '雲嘉南漫遊・人情味小吃約會',
+    text: '西海岸的黃昏特別溫暖，兩台愛車在同一座城鎮停靠，空氣裡飄著滿滿古早味美食香氣！',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '古早味招牌前打卡紀錄',
+        summary: '各 +$780 · +50 XP · 默契 +1',
+        bothMoney: 780, xp: 50, bondGain: 1,
+        outcomeTitle: '人情味滿分明信片！',
+        desc: '熱情阿姨還主動幫忙找角度，送兩人一句「感情真好喔」！',
+        liaoLine: '阿姨眼光真好，還知道要幫我們抓好光線。',
+        bingLine: '嘻嘻被誇獎心情瞬間超好～'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '掃街請吃人氣伴手禮',
+        summary: '自己 -$500 · 對方 +$680 · 雙方 +80 XP · 默契 +2',
+        selfCost: 500, otherMoney: 680, xp: 80, bondGain: 2,
+        outcomeTitle: '戰利品滿滿滿載而歸！',
+        desc: '蝦餅、甜點、飲品提了兩大袋，車廂跟機車腳踏板都快裝不下。',
+        liaoLine: '沒關係， Civic 後車廂很大，全塞進來！',
+        bingLine: '耶～太棒了，回程路上不怕嘴饞了！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '老闆加菜猜謎挑戰',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1320, xp: 60, bondGain: 2,
+            outcomeTitle: '在地冷知識答對拿紅包！',
+            desc: '兩人互相提醒答案一舉答對，老店老闆豪氣送上滿桌試吃與優惠！',
+            liaoLine: '幸好有你剛剛小聲提示那兩個字！',
+            bingLine: '團隊合作當然是天下無敵的啦！'
+          },
+          {
+            bothMoney: 380, xp: 90, bondGain: 2,
+            outcomeTitle: '默契答出同一個搞笑答案',
+            desc: '雖然答錯但兩人答案一模一樣，全桌客人忍不住鼓掌笑開懷！',
+            liaoLine: '我們怎麼連誤會的方向都完全一樣？',
+            bingLine: '這叫心有靈犀，只是剛好沒答對而已～'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_central',
+    regions: ['central'],
+    title: '中彰投慢旅・夜市與湖畔時光',
+    text: '不快不慢的中台灣節奏最舒服！兩人在台中周邊同格相遇，快趁傍晚微涼一起吃吃喝喝拍美照。',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '湖畔／商圈霓虹雙人自拍',
+        summary: '各 +$800 · +50 XP · 默契 +1',
+        bothMoney: 800, xp: 50, bondGain: 1,
+        outcomeTitle: '中台灣暖心打卡成功！',
+        desc: '順便買了一人一杯清爽果茶，把整條街的可愛氣氛都打包進相簿。',
+        liaoLine: '每次來台中都覺得特別放鬆好逛。',
+        bingLine: '真的～吃飽還可以慢慢散步消食！'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '請吃爆漿蛋餅＋地瓜球',
+        summary: '自己 -$500 · 雙方雙骰卡 ×1 · +80 XP · 默契 +2',
+        selfCost: 500, bothItem: 'dice2', xp: 80, bondGain: 2,
+        outcomeTitle: '小吃能量雙倍補滿！',
+        desc: '排隊名店剛出爐香酥到不行，兩人瞬間充滿繼續環島的幹勁！',
+        liaoLine: '趁熱快吃，這包地瓜球剛炸起鍋！',
+        bingLine: '唔～超 Q 彈，吃完我可以再跑三格！'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '夜市射氣球雙人協力',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothMoney: 1380, xp: 60, bondGain: 2,
+            outcomeTitle: '神準清空一排！帶走大獎',
+            desc: '兩人一個穩控、一個補槍居然射破全部氣球，收穫滿滿驚喜獎金！',
+            liaoLine: '喔喔喔剛剛最後那一發簡直神射！',
+            bingLine: '耶～擊掌！今晚夜市戰績超輝煌！'
+          },
+          {
+            bothMoney: 380, xp: 90, bondGain: 2,
+            outcomeTitle: '擦邊氣球晃半天不破笑翻',
+            desc: '氣球頑強晃來晃去笑到兩人手抖，老闆佛心多送兩顆安慰獎。',
+            liaoLine: '這氣球一定偷練過閃避技能啦！',
+            bingLine: '哈哈沒關係，跟你一起玩超舒壓的～'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    id: 'date_special',
+    regions: ['special'],
+    title: '旅途奇遇・剛好同一秒轉進休息站',
+    text: '真是太巧啦！不論是起點、機會格還是新聞站，水泥灰 Civic 11 跟黑色 150 竟然又停在同一個位置！',
+    options: [
+      {
+        tag: '甜蜜合照', tone: 'sweet',
+        label: '休息站愛車並排大合照',
+        summary: '各 +$780 · +50 XP · 默契 +1',
+        bothMoney: 780, xp: 50, bondGain: 1,
+        outcomeTitle: '雙車環島默契紀念！',
+        desc: '把兩台代表座駕一起收進鏡頭，順便檢查一下胎壓與油量再出發。',
+        liaoLine: 'Civic 跟黑 150 停在一起意外超搭耶！',
+        bingLine: '拍好看一點，我們都是這趟旅程的主角～'
+      },
+      {
+        tag: '大方請客', tone: 'treat',
+        label: '請喝超商咖啡與熱茶點',
+        summary: '自己 -$500 · 對方 +$680 · 雙方 +80 XP · 默契 +2',
+        selfCost: 500, otherMoney: 680, xp: 80, bondGain: 2,
+        outcomeTitle: '補給完成安心上路！',
+        desc: '暖心飲料握在手裡，互相叮嚀下一段路注意安全不要開太快。',
+        liaoLine: '提神一下，遇到轉彎記得減速喔。',
+        bingLine: '收到！你也要開穩穩的，終點見～'
+      },
+      {
+        tag: '默契驚喜', tone: 'surprise',
+        label: '盲選下一站幸運飲料',
+        summary: '隨機雙人驚喜 · 默契 +2',
+        surprisePool: [
+          {
+            bothItem: 'tollFree', xp: 60, bondGain: 2,
+            outcomeTitle: '一轉身挑中完全同一款！',
+            desc: '連口味都一模一樣，幸運之神眷顧兩人各獲得一張免過路費卡！',
+            liaoLine: '不會吧，我拿的跟你手上竟然同一瓶！',
+            bingLine: '這叫環島默契滿分，不愧是我們～'
+          },
+          {
+            bothMoney: 380, xp: 90, bondGain: 2,
+            outcomeTitle: '一個拿甜一個拿酸乾杯交換',
+            desc: '交換喝了一口反而覺得雙倍驚喜，充滿元氣繼續下一段冒險！',
+            liaoLine: '欸你那瓶喝起來意外不錯耶，換一半！',
+            bingLine: '好呀，那我們一起把環島地圖跑完吧！'
+          }
+        ]
+      }
     ]
   }
 ];
+function pickDateScenario(tile) {
+  let matched = null;
+  if (tile && typeof tile.id === 'number') {
+    matched = DATE_EVENTS.filter((e) => Array.isArray(e.tileIds) && e.tileIds.includes(tile.id));
+  }
+  if ((!matched || matched.length === 0) && tile && tile.region) {
+    matched = DATE_EVENTS.filter((e) => Array.isArray(e.regions) && e.regions.includes(tile.region));
+  }
+  const pool = matched && matched.length > 0 ? matched : DATE_EVENTS;
+  const tpl = pool[Math.floor(Math.random() * pool.length)];
+  return {
+    ...JSON.parse(JSON.stringify(tpl)),
+    tileId: tile?.id ?? null,
+    tileName: tile?.name || '台灣環島路'
+  };
+}
 
 
 // === js/engine/audioFx.js ===
@@ -3061,7 +3963,11 @@ class GameState {
           : [],
         hallOfFame: preserveLifetime?.collection?.hallOfFame
           ? [...preserveLifetime.collection.hallOfFame]
-          : []
+          : [],
+        dateMemories: preserveLifetime?.collection?.dateMemories
+          ? deepClone(preserveLifetime.collection.dateMemories)
+          : [],
+        bondPoints: preserveLifetime?.collection?.bondPoints || 0
       },
       customQuizzes: preserveLifetime?.customQuizzes
         ? deepClone(preserveLifetime.customQuizzes)
@@ -3118,7 +4024,14 @@ class GameState {
           ...parsed,
           tiles: freshTiles,
           grandBuildings: parsed.grandBuildings && typeof parsed.grandBuildings === 'object' ? parsed.grandBuildings : {},
-          settings: { reducedMotion: false, ...(parsed.settings || {}) }
+          settings: { reducedMotion: false, ...(parsed.settings || {}) },
+          collection: {
+            charactersMet: [],
+            hallOfFame: [],
+            ...(parsed.collection || {}),
+            dateMemories: Array.isArray(parsed.collection?.dateMemories) ? parsed.collection.dateMemories : [],
+            bondPoints: Number.isFinite(parsed.collection?.bondPoints) ? parsed.collection.bondPoints : 0
+          }
         };
         // 確保方向與最新規則一致
         this.state.players.forEach((p, idx) => {
@@ -3202,7 +4115,9 @@ class GameState {
       settings: this.state.settings,
       collection: {
         charactersMet: this.state.collection.charactersMet,
-        hallOfFame: [record, ...this.state.collection.hallOfFame].slice(0, 12)
+        hallOfFame: [record, ...this.state.collection.hallOfFame].slice(0, 12),
+        dateMemories: this.state.collection.dateMemories || [],
+        bondPoints: this.state.collection.bondPoints || 0
       },
       customQuizzes: this.state.customQuizzes,
       stats: { totalMoves: this.state.stats.totalMoves }
@@ -3375,14 +4290,15 @@ class GameState {
       }
     }
 
-    // 3. 同格約會事件（停在對方同一格）
-    if (toPos === other.pos) {
-      const dateEvt = this.pickDateEvent(false);
-      stepQueue.push({ kind: 'date', event: dateEvt, resolved: false });
+    // 3. 同格約會事件（停在對方同一格：依地點匹配情境＋情侶過路費 5 折）
+    const landedTile = this.state.tiles[toPos];
+    const isSameTileDate = toPos === other.pos;
+    if (isSameTileDate) {
+      const dateEvt = this.pickDateEvent(landedTile, false);
+      stepQueue.push({ kind: 'date', tileId: toPos, event: dateEvt, resolved: false, result: null });
     }
 
     // 4. 依停留格子加入待決結算（一次性經濟效果此刻結算，彈窗只做展示與確認）
-    const landedTile = this.state.tiles[toPos];
     if (landedTile.type === 'start') {
       const bonus = this.passStartBonus(actorIdx, false);
       actor.laps = (actor.laps || 0) + 1;
@@ -3428,7 +4344,7 @@ class GameState {
     } else if (landedTile.owner === actorIdx) {
       stepQueue.push({ kind: 'ownLand', tileId: toPos, justBought: false });
     } else {
-      const pay = this.payToll(toPos, actorIdx, false);
+      const pay = this.payToll(toPos, actorIdx, false, { discountRate: isSameTileDate ? 0.5 : 1 });
       const ownerName = this.state.players[landedTile.owner].name;
       const gb = this.getGrandBuildingForTile(toPos);
       stepQueue.push({
@@ -3568,35 +4484,139 @@ class GameState {
     return evt;
   }
 
-  pickDateEvent(shouldEmit = true) {
-    const tpl = DATE_EVENTS[Math.floor(Math.random() * DATE_EVENTS.length)];
+  getDateBondInfo() {
+    const points = this.state.collection?.bondPoints || 0;
+    let cur = DATE_BOND_LEVELS[0];
+    for (const lv of DATE_BOND_LEVELS) {
+      if (points >= lv.minPoints) cur = lv;
+    }
+    const nextLevel = DATE_BOND_LEVELS.find((lv) => lv.level === cur.level + 1) || null;
+    return {
+      points,
+      level: cur.level,
+      title: cur.title,
+      moneyMult: cur.moneyMult,
+      perk: cur.perk,
+      nextLevel
+    };
+  }
+
+  pickDateEvent(tile = null, shouldEmit = true) {
+    // 相容舊呼叫 pickDateEvent(false)
+    let resolvedTile = tile;
+    let emitFlag = shouldEmit;
+    if (typeof tile === 'boolean') {
+      emitFlag = tile;
+      resolvedTile = null;
+    }
+    const tpl = pickDateScenario(resolvedTile);
     this.state.stats.lastDateEvent = tpl;
-    if (shouldEmit) this.emit();
+    if (emitFlag) this.emit();
     return tpl;
   }
 
-  resolveDateOption(option, actorIdx) {
-    if (!this.canMutateData()) return false;
+  resolveDateOption(option, actorIdx, tileId = null, eventMeta = null, { forceSurpriseIdx = null } = {}) {
+    if (!this.canMutateData() || !option) return null;
     const actor = this.state.players[actorIdx];
     const other = this.state.players[1 - actorIdx];
+    const tile = this.state.tiles[tileId ?? actor.pos] || this.state.tiles[actor.pos];
+
+    let outcome = option;
+    if (Array.isArray(option.surprisePool) && option.surprisePool.length > 0) {
+      const idx =
+        forceSurpriseIdx !== null && option.surprisePool[forceSurpriseIdx]
+          ? forceSurpriseIdx
+          : Math.floor(Math.random() * option.surprisePool.length);
+      outcome = option.surprisePool[idx];
+    }
+
+    const beforeBond = this.getDateBondInfo();
+    const mult = beforeBond.moneyMult || 1;
+    const scaleCash = (v) => (v > 0 ? Math.round((v * mult) / 10) * 10 : 0);
+
+    const selfCost = outcome.selfCost || 0;
+    const selfPaid = Math.min(actor.money, selfCost);
+    const bothCash = scaleCash(outcome.bothMoney || 0);
+    const otherBonus = scaleCash(outcome.otherMoney || 0);
+
+    actor.money = Math.max(0, actor.money - selfPaid); // 不觸發破產
+    if (bothCash > 0) {
+      actor.money += bothCash;
+      other.money += bothCash;
+    }
+    if (otherBonus > 0) {
+      other.money += otherBonus;
+    }
+    const bothItem = outcome.bothItem || null;
+    if (bothItem) {
+      actor.items[bothItem] = (actor.items[bothItem] || 0) + 1;
+      other.items[bothItem] = (other.items[bothItem] || 0) + 1;
+    }
+    const xp = outcome.xp || 0;
+    if (xp > 0) {
+      this.awardXp(actorIdx, xp);
+      this.awardXp(1 - actorIdx, xp);
+    }
+
     actor.datesCount += 1;
     other.datesCount += 1;
-    if (option.selfCost) actor.money = Math.max(0, actor.money - option.selfCost);
-    if (option.bothMoney) {
-      actor.money += option.bothMoney;
-      other.money += option.bothMoney;
+    const bondGain = outcome.bondGain || 1;
+    if (!Array.isArray(this.state.collection.dateMemories)) {
+      this.state.collection.dateMemories = [];
     }
-    if (option.bothItem) {
-      actor.items[option.bothItem] = (actor.items[option.bothItem] || 0) + 1;
-      other.items[option.bothItem] = (other.items[option.bothItem] || 0) + 1;
-    }
-    if (option.xp) {
-      this.awardXp(actorIdx, option.xp);
-      this.awardXp(1 - actorIdx, option.xp);
-    }
-    this.addLog(`【同格約會】${option.desc}`, 'date');
+    this.state.collection.bondPoints = (this.state.collection.bondPoints || 0) + bondGain;
+    const afterBond = this.getDateBondInfo();
+    const leveledUpBond = afterBond.level > beforeBond.level;
+
+    const itemLabel = bothItem === 'dice2' ? '雙骰卡 ×1' : bothItem === 'tollFree' ? '免過路費卡 ×1' : '';
+    const outcomeTitle = outcome.outcomeTitle || option.label;
+    const desc = outcome.desc || '';
+
+    const memory = {
+      id: `dm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      day: this.state.day,
+      dateString: this.currentDateString,
+      seasonName: this.state.seasonName,
+      tileId: tile?.id ?? 0,
+      tileName: tile?.name || '台灣環島路',
+      region: tile?.region || 'special',
+      eventTitle: eventMeta?.title || '同格約會',
+      optionTag: option.tag || '約會',
+      choiceLabel: option.label,
+      outcomeTitle,
+      desc,
+      actorName: actor.name
+    };
+    this.state.collection.dateMemories = [memory, ...this.state.collection.dateMemories].slice(0, 40);
+
+    const actorDelta = bothCash - selfPaid;
+    const otherDelta = bothCash + otherBonus;
+    const result = {
+      optionTag: option.tag || '約會',
+      choiceLabel: option.label,
+      outcomeTitle,
+      desc,
+      liaoLine: outcome.liaoLine || '這趟跟妳一起真的超開心！',
+      bingLine: outcome.bingLine || '下一站也別開太快喔～',
+      selfPaid,
+      actorDelta,
+      otherDelta,
+      actorName: actor.name,
+      otherName: other.name,
+      bothItem,
+      itemLabel,
+      xp,
+      bondGain,
+      beforeBond,
+      afterBond,
+      leveledUpBond,
+      tileName: tile?.name || '台灣環島路'
+    };
+
+    const logBond = leveledUpBond ? `（默契升級 Lv${afterBond.level} ${afterBond.title}！）` : `（默契 +${bondGain}）`;
+    this.addLog(`【同格約會・${memory.tileName}】${outcomeTitle}：${desc}${logBond}`, 'date');
     this.emit();
-    return true;
+    return result;
   }
 
   passStartBonus(playerIdx, shouldEmit = true) {
@@ -3885,24 +4905,30 @@ class GameState {
     return true;
   }
 
-  payToll(tileId, payerIdx, shouldEmit = true) {
+  payToll(tileId, payerIdx, shouldEmit = true, { discountRate = 1 } = {}) {
     const tile = this.state.tiles[tileId];
     const payer = this.state.players[payerIdx];
-    if (!tile || tile.owner === null || tile.owner === payerIdx) return { paid: 0, usedPass: false };
+    if (!tile || tile.owner === null || tile.owner === payerIdx) {
+      return { paid: 0, usedPass: false, originalToll: 0, savedByDate: 0, dateDiscount: false };
+    }
     const owner = this.state.players[tile.owner];
-    const toll = this.getTollAmount(tile);
+    const rawToll = this.getTollAmount(tile);
+    const isDiscounted = discountRate < 1;
+    const toll = isDiscounted ? Math.round((rawToll * discountRate) / 10) * 10 : rawToll;
+    const savedByDate = Math.max(0, rawToll - toll);
     if (payer.items.tollFree > 0) {
       payer.items.tollFree -= 1;
-      this.addLog(`${payer.name} 使用「免過路費卡」，省下給 ${owner.name} 的 $${toll.toLocaleString()}！`, 'good');
+      this.addLog(`${payer.name} 使用「免過路費卡」，省下給 ${owner.name} 的 $${rawToll.toLocaleString()}！`, 'good');
       if (shouldEmit) this.emit();
-      return { paid: 0, usedPass: true, originalToll: toll };
+      return { paid: 0, usedPass: true, originalToll: rawToll, savedByDate: 0, dateDiscount: false };
     }
     const actual = Math.min(payer.money, toll);
     payer.money = Math.max(0, payer.money - actual); // 不觸發破產
     owner.money += actual;
-    this.addLog(`${payer.name} 支付「${tile.name}」過路費 $${actual.toLocaleString()} 給 ${owner.name}。`, 'bad');
+    const discNote = isDiscounted ? `（同格約會情侶價 5 折，省 $${savedByDate.toLocaleString()}！）` : '';
+    this.addLog(`${payer.name} 支付「${tile.name}」過路費 $${actual.toLocaleString()} 給 ${owner.name}${discNote}。`, 'bad');
     if (shouldEmit) this.emit();
-    return { paid: actual, usedPass: false, originalToll: toll };
+    return { paid: actual, usedPass: false, originalToll: rawToll, savedByDate, dateDiscount: isDiscounted };
   }
 
   drawChanceCard(playerIdx, shouldEmit = true) {
@@ -4362,6 +5388,25 @@ class BoardRenderer {
     }
   }
 
+  spawnHearts(worldX, worldY, count = 10) {
+    if (this.reducedMotion) return;
+    const palette = ['#F26D9E', '#FF8FB1', '#FFD43B'];
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        kind: 'heart',
+        x: worldX + (Math.random() - 0.5) * 34,
+        y: worldY - 14 - Math.random() * 14,
+        vx: (Math.random() - 0.5) * 24,
+        vy: -34 - Math.random() * 28,
+        swayPhase: Math.random() * Math.PI * 2,
+        life: 0,
+        maxLife: 1.05 + Math.random() * 0.4,
+        size: 6 + Math.random() * 4,
+        color: palette[i % palette.length]
+      });
+    }
+  }
+
   setSafeInsets(top, bottom, side = 12) {
     this.safeTop = top;
     this.safeBottom = bottom;
@@ -4420,10 +5465,10 @@ class BoardRenderer {
 
   getIslandBoundsForFollow() {
     return {
-      minX: 325,
-      maxX: 1385,
-      minY: 75,
-      maxY: 830
+      minX: 240,
+      maxX: 1445,
+      minY: 4,
+      maxY: 865
     };
   }
 
@@ -4493,6 +5538,13 @@ class BoardRenderer {
     return {
       x: (sx - this.viewW / 2) / this.camZoom + this.camX,
       y: (sy - this.viewH / 2) / this.camZoom + this.camY
+    };
+  }
+
+  worldToScreen(wx, wy) {
+    return {
+      x: (wx - this.camX) * this.camZoom + this.viewW / 2,
+      y: (wy - this.camY) * this.camZoom + this.viewH / 2
     };
   }
 
@@ -4661,6 +5713,11 @@ class BoardRenderer {
       if (p.kind === 'text') {
         p.y += p.vy * dt;
         p.vy *= 0.96;
+      } else if (p.kind === 'heart') {
+        p.swayPhase = (p.swayPhase || 0) + dt * 4.6;
+        p.x += (p.vx + Math.sin(p.swayPhase) * 18) * dt;
+        p.y += p.vy * dt;
+        p.vy *= 0.985;
       } else {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -5602,6 +6659,11 @@ class BoardRenderer {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.kind === 'heart') {
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#5B2038';
+        ctx.lineWidth = 1.2;
+        drawHeart(ctx, p.x, p.y, p.size * (0.78 + 0.28 * alpha));
       }
       ctx.restore();
     }
@@ -5981,6 +7043,17 @@ function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
   ctx.fill();
 }
 
+function drawHeart(ctx, cx, cy, size) {
+  const s = size * 0.52;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + s * 1.15);
+  ctx.bezierCurveTo(cx - s * 1.85, cy + s * 0.05, cx - s * 1.55, cy - s * 1.35, cx, cy - s * 0.38);
+  ctx.bezierCurveTo(cx + s * 1.55, cy - s * 1.35, cx + s * 1.85, cy + s * 0.05, cx, cy + s * 1.15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
 
 // === js/render/uiController.js ===
 
@@ -6036,9 +7109,20 @@ class UIController {
   }
 
   syncSafeInsets() {
-    const topH = this.el.hudTop ? this.el.hudTop.getBoundingClientRect().height + 8 : 96;
-    const botH = this.el.hudBottom ? this.el.hudBottom.getBoundingClientRect().height + 8 : 92;
+    const topRect = this.el.hudTop?.getBoundingClientRect();
+    const botRect = this.el.hudBottom?.getBoundingClientRect();
+    const topH = topRect ? Math.ceil(topRect.bottom) + 8 : 96;
+    const botH = botRect ? Math.ceil(window.innerHeight - botRect.top) + 8 : 92;
     this.renderer.setSafeInsets(topH, botH, 10);
+  }
+
+  formatCompactMoney(amount) {
+    const abs = Math.abs(amount);
+    const sign = amount < 0 ? '-' : '';
+    if (abs < 1000) return `${sign}$${Math.round(abs)}`;
+    if (abs < 1000000) return `${sign}$${Math.round(abs / 1000)}k`;
+    const m = (abs / 1000000).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+    return `${sign}$${m}M`;
   }
 
   bindUI() {
@@ -6121,9 +7205,15 @@ class UIController {
       const card = i === 0 ? this.el.p0Card : this.el.p1Card;
       card.classList.toggle('active-turn', s.currentPlayer === i);
       card.querySelector('.p-money').textContent = `$${p.money.toLocaleString()}`;
-      card.querySelector('.p-meta').textContent = `Lv${p.level} · 今日 ${p.rollsLeft}/${maxRolls}`;
+      const lvEl = card.querySelector('.p-lv');
+      const rollsTxtEl = card.querySelector('.p-rolls-txt');
+      if (lvEl) lvEl.textContent = `Lv${p.level}`;
+      if (rollsTxtEl) rollsTxtEl.textContent = ` · 今日 ${p.rollsLeft}/${maxRolls}`;
+      if (!lvEl && !rollsTxtEl) {
+        card.querySelector('.p-meta').textContent = `Lv${p.level} · 今日 ${p.rollsLeft}/${maxRolls}`;
+      }
       const landCount = s.tiles.filter((t) => t.owner === i).length;
-      card.querySelector('.p-sub').textContent = `${landCount}地 · $${Math.round(this.game.getNetWorth(i) / 1000)}k`;
+      card.querySelector('.p-sub').textContent = `${landCount}地 · ${this.formatCompactMoney(this.game.getNetWorth(i))}`;
       card.querySelector('.p-rolls').innerHTML = [0, 1, 2]
         .map((k) => `<span class="roll-dot ${k < p.rollsLeft ? 'on' : ''}"></span>`)
         .join('');
@@ -6382,34 +7472,102 @@ class UIController {
     }
 
     if (step.kind === 'date') {
-      audioFx.playDate();
-      const t = this.game.state.tiles[actor.pos];
-      this.renderer.spawnSparkles(t.x, t.y, '#FF8FB1', 16);
-      const idxStr = await this.showModal({
+      const tile = this.game.state.tiles[step.tileId ?? actor.pos] || this.game.state.tiles[actor.pos];
+      let res = step.resolved && step.result ? step.result : null;
+
+      if (!res) {
+        const bond = this.game.getDateBondInfo();
+        audioFx.playDate();
+        this.renderer.spawnHearts(tile.x, tile.y, 12);
+        this.renderer.spawnSparkles(tile.x, tile.y, '#FF8FB1', 12);
+        const idxStr = await this.showModal({
+          dismissable: false,
+          html: `
+            <div class="wood-header">
+              <span class="modal-badge badge-pink">同格約會</span>
+              <h3>${step.event.title}</h3>
+            </div>
+            <div class="wood-body">
+              <div class="date-meta-strip">
+                <span class="date-loc-pill">地點：${tile.name}</span>
+                <span class="date-bond-pill">默契 Lv${bond.level}・${bond.title}</span>
+              </div>
+              <div class="date-avatars">
+                <img src="${this.assetSrcs.vehicles.civic}" alt="廖老師開車" />
+                <span class="date-heart">♥</span>
+                <img src="${this.assetSrcs.vehicles.moto}" alt="冰冰騎車" />
+              </div>
+              <p>${step.event.text}</p>
+              <div class="quiz-options">
+                ${step.event.options
+                  .map(
+                    (o, i) => `
+                      <button class="btn-quiz-opt date-opt-btn tone-${o.tone || 'sweet'}" data-val="${i}" type="button">
+                        <div class="date-opt-head">
+                          <span class="date-opt-tag tone-${o.tone || 'sweet'}">${o.tag || '約會'}</span>
+                          <strong>${o.label}</strong>
+                        </div>
+                        <small class="date-opt-sum">${o.summary || o.desc || ''}</small>
+                      </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+        });
+        const opt = step.event.options[Number(idxStr)] || step.event.options[0];
+        res = this.game.resolveDateOption(opt, actorIdx, tile.id, step.event);
+        if (!res) {
+          this.game.shiftPendingStep();
+          return;
+        }
+        step.resolved = true;
+        step.result = res;
+        this.game.updateCurrentPendingStep({ resolved: true, result: res });
+
+        this.renderer.spawnHearts(tile.x, tile.y, 14);
+        const floatMsg = res.actorDelta >= 0 ? `約會 +$${res.actorDelta}` : `默契 +${res.bondGain}!`;
+        this.renderer.spawnFloatingText(tile.x, tile.y, floatMsg, res.leveledUpBond ? '#FFD43B' : '#FF8FB1');
+      }
+
+      // 階段二：雙人對話回饋與紀念卡（支援 F5 重載直接續顯，絕不重複結算）
+      const fmtDelta = (v) => (v > 0 ? `+$${v.toLocaleString()}` : v < 0 ? `-$${Math.abs(v).toLocaleString()}` : '$0');
+      const nextBondTxt = res.afterBond?.nextLevel
+        ? `${res.afterBond.points}/${res.afterBond.nextLevel.minPoints}`
+        : `${res.afterBond?.points || 0} MAX`;
+
+      await this.showModal({
         dismissable: false,
         html: `
           <div class="wood-header">
-            <span class="modal-badge badge-pink">同格約會</span>
-            <h3>${step.event.title}</h3>
+            <span class="modal-badge badge-pink">約會紀念</span>
+            <h3>${res.outcomeTitle}</h3>
           </div>
           <div class="wood-body">
-            <div class="date-avatars">
-              <img src="${this.assetSrcs.vehicles.civic}" alt="廖老師開車" />
-              <span class="date-heart">♥</span>
-              <img src="${this.assetSrcs.vehicles.moto}" alt="冰冰騎車" />
+            <div class="date-dialogue">
+              <div class="date-line">
+                <span class="date-speaker p0">廖老師</span>
+                <span>「${res.liaoLine}」</span>
+              </div>
+              <div class="date-line">
+                <span class="date-speaker p1">冰冰</span>
+                <span>「${res.bingLine}」</span>
+              </div>
             </div>
-            <p>${step.event.text}</p>
-            <div class="quiz-options">
-              ${step.event.options
-                .map((o, i) => `<button class="btn-quiz-opt" data-val="${i}">${o.label}</button>`)
-                .join('')}
+            <p>${res.desc}</p>
+            <div class="effect-pill">
+              ${res.actorName}：<strong>${fmtDelta(res.actorDelta)}</strong> ｜ ${res.otherName}：<strong>${fmtDelta(res.otherDelta)}</strong><br/>
+              ${res.itemLabel ? `雙方道具：<strong>${res.itemLabel}</strong> ｜ ` : ''}經驗：<strong>+${res.xp} XP</strong> ｜ 默契：<strong>Lv${res.afterBond.level} ${res.afterBond.title}（${nextBondTxt}）</strong>
             </div>
+            ${res.leveledUpBond ? `<div class="grand-banner">默契升級！晉升「Lv${res.afterBond.level} ${res.afterBond.title}」，解鎖：${res.afterBond.perk}</div>` : ''}
+            <p class="sub-hint">已收錄至「收集冊 → 約會紀念」</p>
+          </div>
+          <div class="wood-actions">
+            <button class="btn-yes" data-val="ok">甜蜜繼續</button>
           </div>
         `
       });
-      const opt = step.event.options[Number(idxStr)] || step.event.options[0];
-      this.game.resolveDateOption(opt, actorIdx);
-      this.showToast(`同格約會：${opt.desc}`);
+      this.showToast(`同格約會：${res.outcomeTitle}（默契 +${res.bondGain}）`);
       this.game.shiftPendingStep();
       return;
     }
@@ -6617,6 +7775,9 @@ class UIController {
         audioFx.playQuarrel();
         this.renderer.spawnFloatingText(tile.x, tile.y, `-$${step.pay.paid}`, '#FF6B6B');
         const venue = step.grandName ? `大型地標「${step.grandName}」` : `「${step.stageName}${step.hasFactory ? ' + 觀光入股' : ''}」`;
+        const dateDiscHtml = step.pay?.dateDiscount
+          ? `<div class="date-discount-pill">同格約會情侶優惠：${step.ownerName} 也在現場陪逛，過路費直接 5 折（省下 $${(step.pay.savedByDate || 0).toLocaleString()}）！</div>`
+          : '';
         const goQuiz = await this.showConfirmDialog({
           title: `過路費・${tile.name}`,
           sprite: this.assetSrcs.characters.villain,
@@ -6624,6 +7785,7 @@ class UIController {
           badgeClass: 'badge-red',
           body: `
             <p>停在 <strong>${step.ownerName}</strong> 的${venue}，已支付過路費 <strong>$${step.pay.paid.toLocaleString()}</strong>（物價 ×${this.game.priceIndex.toFixed(1)}）。</p>
+            ${dateDiscHtml}
             <p class="sub-hint">要不要順便挑戰景點問答賺回旅費？</p>
           `,
           yesText: '挑戰答題',
@@ -7309,6 +8471,7 @@ class UIController {
     const lvInfo = this.game.getLevelInfo(idx);
     const nextLv = this.game.getNextLevelThreshold(idx);
     const landList = this.game.state.tiles.filter((t) => t.owner === idx);
+    const bond = this.game.getDateBondInfo();
     this.showModal({
       dismissable: true,
       html: `
@@ -7327,6 +8490,7 @@ class UIController {
           <div class="meta-line">載具：${p.vehicleLabel}</div>
           <div class="meta-line">道具：雙骰卡 ×${p.items.dice2} · 三骰卡 ×${p.items.dice3} · 免過路費 ×${p.items.tollFree}</div>
           <div class="meta-line">目前技能加成：${lvInfo.perk}</div>
+          <div class="meta-line">同格約會：${p.datesCount} 次 · 雙人默契 Lv${bond.level}（${bond.title}）</div>
           <div class="meta-line">擁有景點（${landList.length}）：${landList.map((t) => `${t.shortName}${t.isFactory ? '(★)' : ''}`).join('、') || '尚無'}</div>
         </div>
         <div class="wood-actions">
@@ -7341,20 +8505,23 @@ class UIController {
     const isGuest = this.game.isGuestView();
     const landTiles = s.tiles.filter((t) => t.type === 'land');
     const stampsAll = new Set([...s.players[0].stamps, ...s.players[1].stamps]);
+    const dateMemories = Array.isArray(s.collection.dateMemories) ? s.collection.dateMemories : [];
+    const dateTabLabel = isGuest ? '約會' : `約會(${dateMemories.length})`;
 
     this.el.modalBackdrop.classList.add('open');
     this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
       <div class="wood-header">
         <span class="modal-badge badge-gold">收集冊</span>
-        <h3>圖鑑・景點印章・名人堂</h3>
+        <h3>圖鑑・印章・約會紀念・名人堂</h3>
       </div>
       <div class="sticky-tabs">
         <div class="tab-bar">
-          <button class="tab-btn active" data-tab="chars">五角色圖鑑</button>
+          <button class="tab-btn active" data-tab="chars">角色</button>
           <button class="tab-btn" data-tab="stamps">景點(${stampsAll.size}/${landTiles.length})</button>
-          <button class="tab-btn" data-tab="builds">建築圖鑑</button>
-          <button class="tab-btn" data-tab="fame">賽季名人堂</button>
+          <button class="tab-btn" data-tab="builds">建築</button>
+          <button class="tab-btn" data-tab="dates">${dateTabLabel}</button>
+          <button class="tab-btn" data-tab="fame">名人堂</button>
         </div>
       </div>
       <div class="wood-body">
@@ -7415,6 +8582,46 @@ class UIController {
             <strong>觀光入股（每日股利）</strong>：不佔建築空地！買地後可隨時投資入股，每日換日領 <strong>$${FACTORY_CONFIG.dailyDividendBase} × 物價指數</strong> 固定股利並享過路費 <strong>+25%</strong>（可與一般建築或大型地標並存，於道路圓盤右下角以金色 <strong>$</strong> 標記）。
           </div>
         `;
+      } else if (tab === 'dates') {
+        const bond = this.game.getDateBondInfo();
+        const totalDates = s.players[0].datesCount || 0;
+        const pct = bond.nextLevel
+          ? Math.min(100, Math.round((bond.points / bond.nextLevel.minPoints) * 100))
+          : 100;
+        const nextTxt = bond.nextLevel
+          ? `${bond.points} / ${bond.nextLevel.minPoints}（下一階：${bond.nextLevel.title}）`
+          : `${bond.points} MAX（已達最高階）`;
+        const bondCardHtml = `
+          <div class="bond-card">
+            <div class="bond-card-head">
+              <strong>雙人默契 Lv${bond.level}・${bond.title}</strong>
+              <small>累計約會 ${totalDates} 次</small>
+            </div>
+            <div class="bond-card-perk">目前加成：${bond.perk}（跨季永久保留）</div>
+            <div class="bond-bar-track"><div class="bond-bar-fill" style="width:${pct}%"></div></div>
+            <div class="sub-hint" style="margin-top:4px;margin-bottom:0">默契進度：${nextTxt}</div>
+          </div>
+        `;
+        if (isGuest) {
+          panel.innerHTML = `${bondCardHtml}<div class="private-slot">訪客模式已隱藏雙人專屬約會紀念明信片，僅認領後的雙人玩家可見。</div>`;
+        } else if (dateMemories.length === 0) {
+          panel.innerHTML = `${bondCardHtml}<p class="sub-hint">還沒有同格約會紀念明信片！當廖老師與冰冰停在同一格時，會觸發該景點專屬的約會劇情並收錄到這裡。</p>`;
+        } else {
+          panel.innerHTML = `
+            ${bondCardHtml}
+            <div class="date-memory-list">
+              ${dateMemories.map((m) => `
+                <div class="date-memory-card">
+                  <div class="date-memory-meta">
+                    <span>${m.dateString} · ${m.tileName}</span>
+                    <span>${m.optionTag}</span>
+                  </div>
+                  <strong>${m.outcomeTitle}</strong>
+                  <p>${m.desc}</p>
+                </div>`).join('')}
+            </div>
+          `;
+        }
       } else {
         panel.innerHTML = s.collection.hallOfFame.length
           ? s.collection.hallOfFame
