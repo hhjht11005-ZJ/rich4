@@ -710,4 +710,77 @@ export class OnlineSessionManager {
     this.lastCatchUpReport = report;
     return report;
   }
+
+  async fetchCustomQuizDetail(tileId, quizId) {
+    if (!this.backendAvailable || !this.fb) {
+      return { ok: false, error: '目前為本機離線模式。' };
+    }
+    if (!this.fbUser) {
+      return { ok: false, code: 'auth_required', error: '請先使用 Google 帳號登入後再編輯回憶題。' };
+    }
+    const myEpoch = this._authEpoch;
+    const token = await this.fb.getCurrentIdToken();
+    if (myEpoch !== this._authEpoch) {
+      return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+    }
+    if (!token) {
+      return { ok: false, code: 'auth_required', error: '登入憑證遺失，請重新登入 Google 帳號。' };
+    }
+    try {
+      const resp = await fetch(
+        `/api/online/custom-quiz/${encodeURIComponent(tileId)}/${encodeURIComponent(quizId)}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store'
+        }
+      );
+      const data = await resp.json();
+      if (myEpoch !== this._authEpoch) {
+        return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+      }
+      if (!resp.ok || !data.ok) {
+        return { ok: false, status: resp.status, code: data.code || 'fetch_failed', error: data.error || '讀取題目失敗。' };
+      }
+      return data;
+    } catch (_) {
+      return { ok: false, code: 'network_error', error: '連線暫時不穩，請稍後再試。' };
+    }
+  }
+
+  async parseGooglePhotosAlbum(albumUrl) {
+    if (!this.backendAvailable || !this.fb) {
+      return { ok: false, error: '相簿連結解析僅支援線上正式局，請改用下方手動貼上照片清單。' };
+    }
+    if (!this.fbUser) {
+      return { ok: false, code: 'auth_required', error: '請先使用 Google 帳號登入後再匯入相簿。' };
+    }
+    const myEpoch = this._authEpoch;
+    const token = await this.fb.getCurrentIdToken();
+    if (myEpoch !== this._authEpoch) {
+      return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+    }
+    if (!token) {
+      return { ok: false, code: 'auth_required', error: '登入憑證遺失，請重新登入 Google 帳號。' };
+    }
+    try {
+      const resp = await fetch('/api/online/photos/parse-album', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ albumUrl })
+      });
+      const data = await resp.json();
+      if (myEpoch !== this._authEpoch) {
+        return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+      }
+      if (!resp.ok || !data.ok) {
+        return { ok: false, status: resp.status, code: data.code || 'parse_failed', error: data.error || '相簿解析失敗。' };
+      }
+      return data;
+    } catch (_) {
+      return { ok: false, code: 'network_error', error: '連線暫時不穩，請稍後再試。' };
+    }
+  }
 }

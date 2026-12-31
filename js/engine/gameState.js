@@ -1301,6 +1301,85 @@ export class GameState {
     return true;
   }
 
+  updateCustomQuiz(tileId, quizId, nextObj) {
+    if (!this.canMutateData() || !nextObj || typeof nextObj !== 'object') return false;
+    const list = this.state.customQuizzes[tileId];
+    if (!Array.isArray(list) || list.length === 0) return false;
+    const idx = list.findIndex((item, i) => (item.id || `idx_${i}`) === String(quizId));
+    if (idx < 0) return false;
+
+    const targetTileId = Number.isInteger(nextObj.targetTileId) ? nextObj.targetTileId : tileId;
+    const targetTile = this.state.tiles[targetTileId];
+    if (!targetTile || targetTile.type !== 'land') return false;
+
+    const prev = list[idx];
+    const cleanPhoto =
+      typeof nextObj.photoUrl === 'string' && /^https:\/\/.+/i.test(nextObj.photoUrl.trim())
+        ? nextObj.photoUrl.trim()
+        : '';
+    const updated = {
+      id: prev.id || `cq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      q: nextObj.q,
+      options: nextObj.options,
+      answer: nextObj.answer,
+      reward: 650,
+      fact: nextObj.fact || '雙人專屬旅遊回憶題！',
+      photoUrl: cleanPhoto,
+      isCustom: true
+    };
+
+    if (targetTileId === tileId) {
+      list[idx] = updated;
+    } else {
+      list.splice(idx, 1);
+      if (list.length === 0) delete this.state.customQuizzes[tileId];
+      if (!Array.isArray(this.state.customQuizzes[targetTileId])) {
+        this.state.customQuizzes[targetTileId] = [];
+      }
+      this.state.customQuizzes[targetTileId].push(updated);
+    }
+    this.emit();
+    return true;
+  }
+
+  batchAddCustomQuizzes(items) {
+    if (!this.canMutateData() || !Array.isArray(items) || items.length === 0) return 0;
+    let added = 0;
+    const stamp = Date.now().toString(36);
+    for (let i = 0; i < items.length; i++) {
+      const entry = items[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const tile = this.state.tiles[entry.tileId];
+      if (!tile || tile.type !== 'land') continue;
+      const q = typeof entry.q === 'string' ? entry.q.trim() : '';
+      const options = Array.isArray(entry.options)
+        ? entry.options.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim())
+        : [];
+      const answer = Number.isInteger(entry.answer) ? entry.answer : 0;
+      if (!q || options.length < 2 || options.length > 4 || answer < 0 || answer >= options.length) continue;
+      const cleanPhoto =
+        typeof entry.photoUrl === 'string' && /^https:\/\/.+/i.test(entry.photoUrl.trim())
+          ? entry.photoUrl.trim()
+          : '';
+      if (!Array.isArray(this.state.customQuizzes[entry.tileId])) {
+        this.state.customQuizzes[entry.tileId] = [];
+      }
+      this.state.customQuizzes[entry.tileId].push({
+        id: `cq_${stamp}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        q,
+        options,
+        answer,
+        reward: 650,
+        fact: (typeof entry.fact === 'string' && entry.fact.trim()) || '雙人專屬旅遊回憶題！',
+        photoUrl: cleanPhoto,
+        isCustom: true
+      });
+      added += 1;
+    }
+    if (added > 0) this.emit();
+    return added;
+  }
+
   getCatchUpStatus(playerIdx) {
     const p = this.state.players[playerIdx];
     const oppIdx = 1 - playerIdx;

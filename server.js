@@ -593,13 +593,285 @@ function shuffleQuizOptions(item, randomIntFn = (max) => crypto.randomInt(0, max
   };
 }
 
+const ALBUM_MAX_BYTES = 3 * 1024 * 1024;
+const ALBUM_MAX_PHOTOS = 60;
+const ALBUM_MAX_REDIRECTS = 3;
+const ALBUM_FETCH_TIMEOUT_MS = 8000;
+const BATCH_QUIZ_LIMIT = 20;
+
+const TILE_KEYWORD_MATCHERS = [
+  [2, ['台北101', '101大樓', 'taipei 101', '信義']],
+  [1, ['中正紀念堂', '中正堂', '兩廳院', '自由廣場']],
+  [3, ['基隆廟口', '基隆', '廟口夜市']],
+  [4, ['九份老街', '九份']],
+  [6, ['礁溪溫泉', '礁溪']],
+  [7, ['羅東夜市', '羅東']],
+  [8, ['蘇澳冷泉', '蘇澳']],
+  [9, ['清水斷崖', '清水']],
+  [10, ['太魯閣峽谷', '太魯閣']],
+  [11, ['七星潭']],
+  [13, ['伯朗大道', '池上', '伯朗', '金城武樹']],
+  [14, ['鹿野高台', '鹿野', '熱氣球']],
+  [15, ['三仙台']],
+  [17, ['多良車站', '多良']],
+  [18, ['恆春古城', '恆春']],
+  [19, ['墾丁大街', '墾丁']],
+  [20, ['鵝鑾鼻燈塔', '鵝鑾鼻']],
+  [22, ['駁二藝術特區', '駁二']],
+  [23, ['高雄龍虎塔', '龍虎塔', '蓮池潭']],
+  [24, ['安平古堡', '安平']],
+  [25, ['台南赤崁樓', '赤崁樓', '赤崁']],
+  [26, ['花園夜市']],
+  [27, ['阿里山神木', '阿里山']],
+  [29, ['日月潭']],
+  [30, ['台中公園湖心亭', '湖心亭', '台中公園']],
+  [31, ['逢甲夜市', '逢甲']],
+  [33, ['新竹城隍廟', '城隍廟', '新竹']],
+  [34, ['大溪老街', '大溪']],
+  [35, ['淡水老街', '淡水']]
+];
+
+function validateCustomQuizInput(raw) {
+  const rawTileId = raw?.tileId;
+  if (typeof rawTileId !== 'number' || !Number.isInteger(rawTileId)) {
+    throw makeHttpError(400, '無效的景點 ID（必須為整數）。', 'bad_tile');
+  }
+  const tile = INITIAL_BOARD_TILES[rawTileId];
+  if (!tile || tile.type !== 'land') {
+    throw makeHttpError(400, '無效的景點 ID。', 'bad_tile');
+  }
+
+  const q = cleanText(raw?.q);
+  if (!q || q.length > 240) {
+    throw makeHttpError(400, '題目不可為空白且不可超過 240 字。', 'bad_quiz');
+  }
+  const rawOpts = raw?.options;
+  if (!Array.isArray(rawOpts) || rawOpts.length < 2 || rawOpts.length > 4) {
+    throw makeHttpError(400, '選項必須為 2 到 4 個陣列項目。', 'bad_quiz');
+  }
+  const options = [];
+  for (const entry of rawOpts) {
+    if (typeof entry !== 'string') {
+      throw makeHttpError(400, '所有選項必須為文字。', 'bad_quiz');
+    }
+    const cleaned = cleanText(entry);
+    if (!cleaned || cleaned.length > 120) {
+      throw makeHttpError(400, '選項不可為空白且不可超過 120 字。', 'bad_quiz');
+    }
+    options.push(cleaned);
+  }
+  const answer = raw?.answer;
+  if (typeof answer !== 'number' || !Number.isInteger(answer) || answer < 0 || answer >= options.length) {
+    throw makeHttpError(400, '正解索引超出選項範圍。', 'bad_answer');
+  }
+  const rawFact = raw?.fact === undefined ? '雙人專屬旅遊回憶題！' : raw.fact;
+  if (typeof rawFact !== 'string') {
+    throw makeHttpError(400, '小知識解析必須為文字。', 'bad_fact');
+  }
+  const fact = cleanText(rawFact) || '雙人專屬旅遊回憶題！';
+  if (fact.length > 260) {
+    throw makeHttpError(400, '小知識解析不可超過 260 字。', 'bad_fact');
+  }
+  if (raw?.photoUrl !== undefined && typeof raw.photoUrl !== 'string') {
+    throw makeHttpError(400, '照片連結必須為文字網址。', 'bad_photo_url');
+  }
+  const photoUrl = sanitizeUrl(raw?.photoUrl || '');
+  if (photoUrl === null) {
+    throw makeHttpError(400, '照片連結僅支援合法的 https:// 網址。', 'bad_photo_url');
+  }
+  return { tileId: rawTileId, tile, q, options, answer, fact, photoUrl };
+}
+
+function decodeHtmlEntities(str) {
+  if (typeof str !== 'string') return '';
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, num) => String.fromCodePoint(parseInt(num, 10)));
+}
+
+function validateGooglePhotosAlbumUrl(raw) {
+  if (typeof raw !== 'string') {
+    throw makeHttpError(400, '請輸入有效的 Google 相簿分享連結。', 'bad_album_url');
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1024 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    throw makeHttpError(400, '請輸入有效的 Google 相簿分享連結。', 'bad_album_url');
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_) {
+    throw makeHttpError(400, 'Google 相簿分享連結格式錯誤。', 'bad_album_url');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) {
+    throw makeHttpError(400, '僅支援標準 https:// 的 Google 相簿分享連結。', 'bad_album_url');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'photos.app.goo.gl') {
+    if (!parsed.pathname || parsed.pathname === '/') {
+      throw makeHttpError(400, 'Google 相簿短連結缺少相簿代碼。', 'bad_album_url');
+    }
+    return parsed.toString();
+  }
+  if (host === 'photos.google.com') {
+    if (!parsed.pathname.startsWith('/share/') && !parsed.pathname.startsWith('/u/')) {
+      throw makeHttpError(400, '僅支援 Google 相簿公開分享網址（/share/ 或 photos.app.goo.gl）。', 'bad_album_url');
+    }
+    return parsed.toString();
+  }
+  throw makeHttpError(400, '僅支援 photos.app.goo.gl 或 photos.google.com 分享連結。', 'bad_album_url');
+}
+
+function suggestTileIdFromText(text) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const lower = text.toLowerCase();
+  for (const [tileId, keywords] of TILE_KEYWORD_MATCHERS) {
+    for (const kw of keywords) {
+      if (lower.includes(kw.toLowerCase())) return tileId;
+    }
+  }
+  return null;
+}
+
+async function readBodyCapped(resp, maxBytes) {
+  if (!resp.body || typeof resp.body.getReader !== 'function') {
+    const text = await resp.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw makeHttpError(413, '相簿頁面內容過大，請改用單一景點子相簿或手動貼上網址。', 'album_too_large');
+    }
+    return text;
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw makeHttpError(413, '相簿頁面內容過大，請改用單一景點子相簿或手動貼上網址。', 'album_too_large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+}
+
+async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch) {
+  let currentUrl = validateGooglePhotosAlbumUrl(rawUrl);
+  let resp = null;
+
+  for (let hop = 0; hop <= ALBUM_MAX_REDIRECTS; hop++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ALBUM_FETCH_TIMEOUT_MS);
+    try {
+      resp = await fetchFn(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        credentials: 'omit',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; TaiwanRich4AlbumReader/1.0)',
+          Accept: 'text/html,application/xhtml+xml'
+        },
+        signal: ctrl.signal
+      });
+    } catch (err) {
+      const msg = err?.name === 'AbortError'
+        ? '讀取 Google 相簿逾時，請稍後再試。'
+        : '無法連線至 Google 相簿分享頁面，請稍後再試或改用手動貼上網址。';
+      throw makeHttpError(502, msg, 'album_fetch_failed');
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers?.get?.('location');
+      if (!loc || hop >= ALBUM_MAX_REDIRECTS) {
+        throw makeHttpError(400, '相簿連結轉址次數過多或無效。', 'bad_album_url');
+      }
+      let resolved;
+      try {
+        resolved = new URL(loc, currentUrl).toString();
+      } catch (_) {
+        throw makeHttpError(400, '相簿連結轉址網址無效。', 'bad_album_url');
+      }
+      currentUrl = validateGooglePhotosAlbumUrl(resolved);
+      continue;
+    }
+    break;
+  }
+
+  if (!resp || !resp.ok) {
+    throw makeHttpError(
+      422,
+      '無法從此連結讀取到公開分享照片，請確認 Google 相簿已開啟「連結分享」，或改用下方手動貼上照片網址清單。',
+      'no_album_photos'
+    );
+  }
+
+  const html = await readBodyCapped(resp, ALBUM_MAX_BYTES);
+  const ogMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
+    || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+  const rawTitle = ogMatch ? decodeHtmlEntities(ogMatch[1]) : '';
+  const albumTitle = rawTitle.replace(/\s*[-–—]\s*(Google Photos|Google 相簿)\s*$/i, '').trim().slice(0, 120);
+
+  const seen = new Set();
+  const baseUrls = [];
+  const collect = (re) => {
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      const candidate = m[0].split('=')[0].replace(/\\u003d/gi, '').replace(/\\+$/, '');
+      if (/^https:\/\/lh3\.googleusercontent\.com\/(a|a-)\//i.test(candidate)) continue;
+      if (seen.has(candidate)) continue;
+      seen.add(candidate);
+      baseUrls.push(candidate);
+      if (baseUrls.length >= ALBUM_MAX_PHOTOS) break;
+    }
+  };
+
+  collect(/https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,}/g);
+  if (baseUrls.length === 0) {
+    collect(/https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_-]{48,}/g);
+  }
+
+  if (baseUrls.length === 0) {
+    throw makeHttpError(
+      422,
+      '無法從此連結讀取到公開分享照片，請確認 Google 相簿已開啟「連結分享」，或改用下方手動貼上照片網址清單。',
+      'no_album_photos'
+    );
+  }
+
+  const photos = baseUrls.map((base, idx) => ({
+    id: `gp_${idx + 1}`,
+    thumbUrl: `${base}=w400-no`,
+    photoUrl: `${base}=w1200-no`
+  }));
+
+  return {
+    albumTitle,
+    suggestedTileId: suggestTileIdFromText(albumTitle),
+    photos
+  };
+}
+
 export function createApp({
   db,
   adminAuth,
   ownerEmail = process.env.LIAO_OWNER_EMAIL || '',
   nowFn = () => new Date(),
   randomDieFn = () => crypto.randomInt(1, 7),
-  randomIntFn = (max) => crypto.randomInt(0, max)
+  randomIntFn = (max) => crypto.randomInt(0, max),
+  fetchFn = globalThis.fetch
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -632,6 +904,7 @@ export function createApp({
   const stateLimiter = createBoundedLimiter({ max: 60, windowMs: 60 * 1000, maxKeys: 500 });
   const actionIpLimiter = createBoundedLimiter({ max: 120, windowMs: 60 * 1000, maxKeys: 500 });
   const actionUidLimiter = createBoundedLimiter({ max: 90, windowMs: 60 * 1000, maxKeys: 200 });
+  const albumParseLimiter = createBoundedLimiter({ max: 12, windowMs: 5 * 60 * 1000, maxKeys: 100 });
 
   async function verifyOptionalAuth(req, { checkRevoked = true } = {}) {
     const header = req.headers.authorization || '';
@@ -802,6 +1075,91 @@ export function createApp({
           out.dayInfo ? { dayInfo: out.dayInfo } : {}
         )
       );
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.get('/api/online/custom-quiz/:tileId/:quizId', stateLimiter.middleware, async (req, res) => {
+    try {
+      const decoded = await verifyOptionalAuth(req, { checkRevoked: true });
+      if (!decoded || !decoded.uid) {
+        throw makeHttpError(401, '請先使用 Google 帳號登入後再讀取回憶題。', 'auth_required');
+      }
+      if (!isVerifiedGoogleToken(decoded)) {
+        throw makeHttpError(403, '必須使用已驗證信箱的 Google 帳號登入。', 'google_verified_required');
+      }
+      const rawTileId = Number(req.params.tileId);
+      const quizId = req.params.quizId;
+      if (!Number.isInteger(rawTileId) || INITIAL_BOARD_TILES[rawTileId]?.type !== 'land') {
+        throw makeHttpError(400, '無效的景點 ID。', 'bad_tile');
+      }
+      if (typeof quizId !== 'string' || !quizId || quizId.length > 80) {
+        throw makeHttpError(400, '無效的題目 ID。', 'bad_quiz_id');
+      }
+
+      const [pSnap, sSnap] = await Promise.all([privateRef.get(), secretsRef.get()]);
+      const secretsDoc = sSnap.exists ? sSnap.data() : {};
+      const privateDoc = pSnap.exists ? pSnap.data() : {};
+      const accountMeta = secretsDoc.accountMeta || createInitialAccountMeta();
+      const viewerRole = getViewerRole(decoded.uid, accountMeta);
+      if (viewerRole !== 'liao' && viewerRole !== 'bingbing') {
+        throw makeHttpError(403, '僅限廖老師與已核准的冰冰帳號編輯私人回憶題。', 'couple_only');
+      }
+
+      const metaList = Array.isArray(privateDoc.customQuizMeta?.[rawTileId]) ? privateDoc.customQuizMeta[rawTileId] : [];
+      const ansList = Array.isArray(secretsDoc.customQuizAnswers?.[rawTileId]) ? secretsDoc.customQuizAnswers[rawTileId] : [];
+      const meta = metaList.find((m) => m && m.id === quizId);
+      const ans = ansList.find((a) => a && a.id === quizId);
+      if (!meta || !ans) {
+        throw makeHttpError(404, '找不到指定的自訂回憶題。', 'quiz_not_found');
+      }
+
+      res.json({
+        ok: true,
+        quiz: {
+          id: meta.id,
+          tileId: rawTileId,
+          q: meta.q,
+          options: meta.options,
+          answer: ans.answer,
+          fact: ans.fact || '',
+          photoUrl: meta.photoUrl || '',
+          createdByRole: meta.createdByRole || '',
+          createdAt: meta.createdAt || ''
+        }
+      });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.post('/api/online/photos/parse-album', actionIpLimiter.middleware, async (req, res) => {
+    try {
+      const decoded = await verifyOptionalAuth(req, { checkRevoked: true });
+      if (!decoded || !decoded.uid) {
+        throw makeHttpError(401, '請先使用 Google 帳號登入後再匯入相簿。', 'auth_required');
+      }
+      if (!isVerifiedGoogleToken(decoded)) {
+        throw makeHttpError(403, '必須使用已驗證信箱的 Google 帳號登入。', 'google_verified_required');
+      }
+      if (!albumParseLimiter.check(decoded.uid)) {
+        throw makeHttpError(429, '相簿讀取過於頻繁，請稍後再試。', 'rate_limited');
+      }
+
+      const sSnap = await secretsRef.get();
+      const secretsDoc = sSnap.exists ? sSnap.data() : {};
+      const accountMeta = secretsDoc.accountMeta || createInitialAccountMeta();
+      const viewerRole = getViewerRole(decoded.uid, accountMeta);
+      if (viewerRole !== 'liao' && viewerRole !== 'bingbing') {
+        throw makeHttpError(403, '僅限廖老師與已核准的冰冰帳號匯入旅遊相簿。', 'couple_only');
+      }
+
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        throw makeHttpError(400, '無效的請求格式。', 'bad_body');
+      }
+      const parsed = await fetchAndParseGooglePhotosAlbum(req.body.albumUrl, fetchFn);
+      res.json({ ok: true, ...parsed });
     } catch (err) {
       handleError(res, err);
     }
@@ -1289,51 +1647,7 @@ export function createApp({
           }
         } else if (type === 'addCustomQuiz') {
           requireCoupleMember();
-          const rawTileId = payload.tileId;
-          if (typeof rawTileId !== 'number' || !Number.isInteger(rawTileId)) {
-            throw makeHttpError(400, '無效的景點 ID（必須為整數）。', 'bad_tile');
-          }
-          const tile = INITIAL_BOARD_TILES[rawTileId];
-          if (!tile || tile.type !== 'land') throw makeHttpError(400, '無效的景點 ID。', 'bad_tile');
-
-          const q = cleanText(payload.q);
-          if (!q || q.length > 240) {
-            throw makeHttpError(400, '題目不可為空白且不可超過 240 字。', 'bad_quiz');
-          }
-          const rawOpts = payload.options;
-          if (!Array.isArray(rawOpts) || rawOpts.length < 2 || rawOpts.length > 4) {
-            throw makeHttpError(400, '選項必須為 2 到 4 個陣列項目。', 'bad_quiz');
-          }
-          const options = [];
-          for (const entry of rawOpts) {
-            if (typeof entry !== 'string') {
-              throw makeHttpError(400, '所有選項必須為文字。', 'bad_quiz');
-            }
-            const cleaned = cleanText(entry);
-            if (!cleaned || cleaned.length > 120) {
-              throw makeHttpError(400, '選項不可為空白且不可超過 120 字。', 'bad_quiz');
-            }
-            options.push(cleaned);
-          }
-          const answer = payload.answer;
-          if (typeof answer !== 'number' || !Number.isInteger(answer) || answer < 0 || answer >= options.length) {
-            throw makeHttpError(400, '正解索引超出選項範圍。', 'bad_answer');
-          }
-          const rawFact = payload.fact === undefined ? '雙人專屬旅遊回憶題！' : payload.fact;
-          if (typeof rawFact !== 'string') {
-            throw makeHttpError(400, '小知識解析必須為文字。', 'bad_fact');
-          }
-          const fact = cleanText(rawFact) || '雙人專屬旅遊回憶題！';
-          if (fact.length > 260) {
-            throw makeHttpError(400, '小知識解析不可超過 260 字。', 'bad_fact');
-          }
-          if (payload.photoUrl !== undefined && typeof payload.photoUrl !== 'string') {
-            throw makeHttpError(400, '照片連結必須為文字網址。', 'bad_photo_url');
-          }
-          const photoUrl = sanitizeUrl(payload.photoUrl || '');
-          if (photoUrl === null) {
-            throw makeHttpError(400, '照片連結僅支援合法的 https:// 網址。', 'bad_photo_url');
-          }
+          const { tileId: rawTileId, tile, q, options, answer, fact, photoUrl } = validateCustomQuizInput(payload);
           if (!Array.isArray(customQuizMeta[rawTileId])) customQuizMeta[rawTileId] = [];
           if (!Array.isArray(customQuizAnswers[rawTileId])) customQuizAnswers[rawTileId] = [];
           if (customQuizMeta[rawTileId].length >= TILE_CUSTOM_QUIZ_LIMIT) {
@@ -1355,6 +1669,98 @@ export function createApp({
           });
           customQuizAnswers[rawTileId].push({ id: qId, answer, fact });
           gs.addLog(`${viewerRole === 'liao' ? '廖老師' : '冰冰'}新增了一題「${tile.shortName}」私人回憶題！`, 'info');
+        } else if (type === 'editCustomQuiz') {
+          requireCoupleMember();
+          const rawTileId = payload.tileId;
+          const quizId = payload.quizId;
+          if (typeof rawTileId !== 'number' || !Number.isInteger(rawTileId)) {
+            throw makeHttpError(400, '無效的景點 ID（必須為整數）。', 'bad_tile');
+          }
+          if (typeof quizId !== 'string' || !quizId || quizId.length > 80) {
+            throw makeHttpError(400, '無效的題目 ID。', 'bad_quiz_id');
+          }
+          const targetTileId = payload.targetTileId === undefined ? rawTileId : payload.targetTileId;
+          const validated = validateCustomQuizInput({ ...payload, tileId: targetTileId });
+
+          const metaList = Array.isArray(customQuizMeta[rawTileId]) ? customQuizMeta[rawTileId] : [];
+          const ansList = Array.isArray(customQuizAnswers[rawTileId]) ? customQuizAnswers[rawTileId] : [];
+          const mIdx = metaList.findIndex((m) => m && m.id === quizId);
+          const aIdx = ansList.findIndex((a) => a && a.id === quizId);
+          if (mIdx < 0 || aIdx < 0) {
+            throw makeHttpError(404, '找不到要編輯的自訂題目。', 'quiz_not_found');
+          }
+
+          const oldMeta = metaList[mIdx];
+          const updatedMeta = {
+            id: oldMeta.id,
+            q: validated.q,
+            options: validated.options,
+            reward: 650,
+            isCustom: true,
+            photoUrl: validated.photoUrl,
+            createdByRole: oldMeta.createdByRole || viewerRole,
+            createdAt: oldMeta.createdAt || nowIso,
+            updatedAt: nowIso
+          };
+          const updatedAns = { id: oldMeta.id, answer: validated.answer, fact: validated.fact };
+
+          if (targetTileId === rawTileId) {
+            metaList[mIdx] = updatedMeta;
+            ansList[aIdx] = updatedAns;
+          } else {
+            if (!Array.isArray(customQuizMeta[targetTileId])) customQuizMeta[targetTileId] = [];
+            if (!Array.isArray(customQuizAnswers[targetTileId])) customQuizAnswers[targetTileId] = [];
+            if (customQuizMeta[targetTileId].length >= TILE_CUSTOM_QUIZ_LIMIT) {
+              throw makeHttpError(400, `目標景點自訂題已達上限（${TILE_CUSTOM_QUIZ_LIMIT} 題）。`, 'quiz_limit');
+            }
+            metaList.splice(mIdx, 1);
+            ansList.splice(aIdx, 1);
+            if (!metaList.length) delete customQuizMeta[rawTileId];
+            if (!ansList.length) delete customQuizAnswers[rawTileId];
+            customQuizMeta[targetTileId].push(updatedMeta);
+            customQuizAnswers[targetTileId].push(updatedAns);
+          }
+          gs.addLog(`${viewerRole === 'liao' ? '廖老師' : '冰冰'}編輯了一題「${validated.tile.shortName}」私人回憶題。`, 'info');
+        } else if (type === 'batchAddCustomQuizzes') {
+          requireCoupleMember();
+          const rawItems = payload.items;
+          if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > BATCH_QUIZ_LIMIT) {
+            throw makeHttpError(400, `單次批次匯入需為 1 到 ${BATCH_QUIZ_LIMIT} 題。`, 'bad_batch');
+          }
+          const validatedItems = rawItems.map((entry) => validateCustomQuizInput(entry));
+          const currentGlobal = countTotalCustomQuizzes(customQuizMeta);
+          if (currentGlobal + validatedItems.length > GLOBAL_CUSTOM_QUIZ_LIMIT) {
+            throw makeHttpError(400, `匯入後將超過總自訂回憶題上限（${GLOBAL_CUSTOM_QUIZ_LIMIT} 題）。`, 'global_quiz_limit');
+          }
+          const pendingPerTile = new Map();
+          for (const item of validatedItems) {
+            const existingCount = Array.isArray(customQuizMeta[item.tileId]) ? customQuizMeta[item.tileId].length : 0;
+            const nextCount = (pendingPerTile.get(item.tileId) || existingCount) + 1;
+            if (nextCount > TILE_CUSTOM_QUIZ_LIMIT) {
+              throw makeHttpError(400, `景點「${item.tile.shortName}」匯入後將超過上限（${TILE_CUSTOM_QUIZ_LIMIT} 題）。`, 'quiz_limit');
+            }
+            pendingPerTile.set(item.tileId, nextCount);
+          }
+          const stamp = Date.now().toString(36);
+          for (let i = 0; i < validatedItems.length; i++) {
+            const item = validatedItems[i];
+            if (!Array.isArray(customQuizMeta[item.tileId])) customQuizMeta[item.tileId] = [];
+            if (!Array.isArray(customQuizAnswers[item.tileId])) customQuizAnswers[item.tileId] = [];
+            const qId = `cq_${stamp}_${i}_${crypto.randomBytes(2).toString('hex')}`;
+            customQuizMeta[item.tileId].push({
+              id: qId,
+              q: item.q,
+              options: item.options,
+              reward: 650,
+              isCustom: true,
+              photoUrl: item.photoUrl,
+              createdByRole: viewerRole,
+              createdAt: nowIso
+            });
+            customQuizAnswers[item.tileId].push({ id: qId, answer: item.answer, fact: item.fact });
+          }
+          extra.importedCount = validatedItems.length;
+          gs.addLog(`${viewerRole === 'liao' ? '廖老師' : '冰冰'}批次匯入了 ${validatedItems.length} 題私人旅遊照片回憶題！`, 'info');
         } else if (type === 'deleteCustomQuiz') {
           requireCoupleMember();
           const rawTileId = payload.tileId;
@@ -1481,8 +1887,8 @@ export function createApp({
           updatedAt: nowIso
         };
 
-        // 僅在新增內容時攔截容量上限，確保遊戲操作與刪除清理永遠不被卡死
-        if (type === 'addCustomQuiz') {
+        // 僅在新增或修改內容時攔截容量上限，確保遊戲操作與刪除清理永遠不被卡死
+        if (['addCustomQuiz', 'editCustomQuiz', 'batchAddCustomQuizzes'].includes(type)) {
           if (
             Buffer.byteLength(JSON.stringify(nextPrivate), 'utf8') > MAX_DOC_BYTES ||
             Buffer.byteLength(JSON.stringify(nextSecrets), 'utf8') > MAX_DOC_BYTES

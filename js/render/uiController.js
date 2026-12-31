@@ -1652,6 +1652,7 @@ export class UIController {
           <div class="tab-bar">
             <button class="tab-btn ${activeTab === 'manage' ? 'active' : ''}" data-mem-tab="manage" type="button">已建立(${totalCustom})</button>
             <button class="tab-btn ${activeTab === 'add' ? 'active' : ''}" data-mem-tab="add" type="button">新增題目(${lands.length})</button>
+            <button class="tab-btn ${activeTab === 'import' ? 'active' : ''}" data-mem-tab="import" type="button">相簿匯入</button>
           </div>
         </div>
       ` : ''}
@@ -1667,41 +1668,92 @@ export class UIController {
         bodyEl.innerHTML = `<div class="private-slot">訪客模式已隱藏私人旅遊照片題與自訂題庫，僅認領後的雙人玩家可見。</div>`;
         return;
       }
+
       if (tab === 'manage') {
         if (allCustomEntries.length === 0) {
           bodyEl.innerHTML = `
-            <div class="private-slot">目前還沒有自訂回憶題！切到「新增題目」挑選景點即可建立專屬照片題，出題時系統會自動隨機洗牌選項順序。</div>
+            <div class="private-slot">目前還沒有自訂回憶題！切到「新增題目」單筆建立，或切到「相簿匯入」批次匯入 Google 相簿旅遊照片。</div>
             <div class="inline-btns">
               <button class="btn-sub" id="mem-jump-add" type="button">前往新增題目</button>
+              <button class="btn-wood-opt" id="mem-jump-imp" type="button">相簿批次匯入</button>
             </div>
           `;
-          document.getElementById('mem-jump-add')?.addEventListener('click', () => {
-            this.openMemoriesModal('add');
-          });
+          document.getElementById('mem-jump-add')?.addEventListener('click', () => this.openMemoriesModal('add'));
+          document.getElementById('mem-jump-imp')?.addEventListener('click', () => this.openMemoriesModal('import'));
           return;
         }
         bodyEl.innerHTML = `
           <div class="mem-quiz-list">
             ${allCustomEntries.map(({ tile, item, quizId }) => {
-              const hasPhoto = typeof item.photoUrl === 'string' && /^https:\/\/.+/i.test(item.photoUrl);
+              const rawPhoto = typeof item.photoUrl === 'string' && /^https:\/\/.+/i.test(item.photoUrl) ? item.photoUrl : '';
+              const safePhoto = rawPhoto ? escapeHtml(rawPhoto) : '';
               const optLen = Array.isArray(item.options) ? item.options.length : 0;
               return `
                 <div class="mem-quiz-card">
                   <div class="mem-quiz-head">
                     <div class="mem-quiz-meta">
                       <span class="mem-tile-chip">#${tile.id} ${escapeHtml(tile.shortName)}</span>
-                      ${hasPhoto ? `<span class="mem-photo-tag">含照片</span>` : ''}
+                      ${safePhoto ? `<span class="mem-photo-tag">含照片</span>` : ''}
                       <span class="mem-opt-count">${optLen} 選項</span>
                     </div>
-                    <button class="mem-del-btn" data-del-tid="${tile.id}" data-del-qid="${escapeHtml(quizId)}" type="button">刪除</button>
+                    <div class="mem-quiz-actions">
+                      <button class="mem-edit-btn" data-edit-tid="${tile.id}" data-edit-qid="${escapeHtml(quizId)}" type="button">編輯</button>
+                      <button class="mem-del-btn" data-del-tid="${tile.id}" data-del-qid="${escapeHtml(quizId)}" type="button">刪除</button>
+                    </div>
                   </div>
-                  <p class="mem-quiz-q">${escapeHtml(item.q)}</p>
+                  <div class="mem-quiz-body">
+                    ${safePhoto ? `<img class="mem-quiz-thumb" src="${safePhoto}" data-lb-url="${safePhoto}" data-lb-cap="${escapeHtml(tile.shortName)}" alt="照片縮圖" referrerpolicy="no-referrer" loading="lazy" />` : ''}
+                    <p class="mem-quiz-q">${escapeHtml(item.q)}</p>
+                  </div>
                 </div>
               `;
             }).join('')}
           </div>
-          <p class="sub-hint" style="margin-top:8px">答題時系統會自動隨機打亂選項順序；正解僅保存於後端不洩漏給訪客。</p>
+          <p class="sub-hint" style="margin-top:8px">點縮圖可放大預覽；答題時系統會自動隨機打亂選項順序，正解僅保存於後端不洩漏給訪客。</p>
         `;
+
+        bodyEl.querySelectorAll('.mem-quiz-thumb').forEach((img) => {
+          img.onclick = () => {
+            this.openPhotoLightboxModal(img.dataset.lbUrl, img.dataset.lbCap, () => this.openMemoriesModal('manage'));
+          };
+          img.onerror = () => {
+            img.style.opacity = '0.35';
+            img.title = '圖片暫時無法載入';
+          };
+        });
+
+        bodyEl.querySelectorAll('.mem-edit-btn').forEach((btn) => {
+          btn.onclick = async () => {
+            const tileId = Number(btn.dataset.editTid);
+            const quizId = btn.dataset.editQid;
+            const tile = this.game.state.tiles[tileId];
+            if (!tile) return;
+
+            let existing = null;
+            if (this.isOnline()) {
+              btn.disabled = true;
+              const prevTxt = btn.textContent;
+              btn.textContent = '載入…';
+              const res = await this.online.fetchCustomQuizDetail(tileId, quizId);
+              btn.disabled = false;
+              btn.textContent = prevTxt;
+              if (!res.ok || !res.quiz) {
+                this.showToast(res.error || '無法載入題目內容');
+                return;
+              }
+              existing = res.quiz;
+            } else {
+              const list = this.game.state.customQuizzes[tileId] || [];
+              existing = list.find((it, i) => (it.id || `idx_${i}`) === quizId) || null;
+              if (!existing) {
+                this.showToast('找不到要編輯的題目');
+                return;
+              }
+            }
+            this.openCustomQuizEditorModal({ tile, mode: 'edit', existing, returnToManage: true });
+          };
+        });
+
         bodyEl.querySelectorAll('.mem-del-btn').forEach((btn) => {
           btn.onclick = async () => {
             const tileId = Number(btn.dataset.delTid);
@@ -1732,6 +1784,11 @@ export class UIController {
         return;
       }
 
+      if (tab === 'import') {
+        this._renderAlbumImportTab(bodyEl, lands);
+        return;
+      }
+
       bodyEl.innerHTML = `
         <p>已預留 <strong>${lands.length} 個景點</strong> 的旅遊照片題位，目前共有 <strong>${totalCustom} 題</strong> 雙人自訂回憶題。</p>
         <div class="attr-list">
@@ -1751,12 +1808,12 @@ export class UIController {
               </button>`;
           }).join('')}
         </div>
-        <p class="sub-hint">線上模式支援填入 https:// 照片網址，且正解僅保存於後端不洩漏給訪客。</p>
+        <p class="sub-hint">線上模式支援填入 https:// 照片網址並即時預覽，正解僅保存於後端不洩漏給訪客。</p>
       `;
       bodyEl.querySelectorAll('[data-mem-tid]').forEach((b) => {
         b.onclick = () => {
           const tile = this.game.state.tiles[Number(b.dataset.memTid)];
-          this.openAddCustomQuizModal(tile, { returnToManage: true });
+          this.openCustomQuizEditorModal({ tile, mode: 'add', returnToManage: true });
         };
       });
     };
@@ -1772,74 +1829,582 @@ export class UIController {
     document.getElementById('mem-close').onclick = () => this.closeModal();
   }
 
-  openAddCustomQuizModal(tile, { returnToManage = false } = {}) {
+  _matchLandTileByName(rawName, lands) {
+    if (!rawName || typeof rawName !== 'string') return null;
+    const key = rawName.trim().toLowerCase();
+    if (!key) return null;
+    const exactId = Number(key.replace(/^#/, ''));
+    if (Number.isInteger(exactId) && lands.some((t) => t.id === exactId)) return exactId;
+    const found = lands.find(
+      (t) =>
+        t.name.toLowerCase() === key ||
+        t.shortName.toLowerCase() === key ||
+        t.name.toLowerCase().includes(key) ||
+        t.shortName.toLowerCase().includes(key)
+    );
+    return found ? found.id : null;
+  }
+
+  _renderAlbumImportTab(bodyEl, lands) {
+    const isOnline = this.isOnline();
+    const defaultTileId = lands[0]?.id ?? 1;
+    const tileOptionsHtml = (selectedId) =>
+      lands
+        .map(
+          (t) =>
+            `<option value="${t.id}" ${t.id === selectedId ? 'selected' : ''}>#${t.id} ${escapeHtml(t.shortName)}</option>`
+        )
+        .join('');
+
+    let staged = [];
+    let albumLabel = '';
+    let suggestedTileId = defaultTileId;
+
+    bodyEl.innerHTML = `
+      <div class="imp-section">
+        <div class="imp-section-title">方法 A：貼上 Google 相簿分享連結（唯讀讀取）</div>
+        <div class="imp-url-row">
+          <input id="imp-album-url" class="form-inp" type="url" placeholder="https://photos.app.goo.gl/..." ${isOnline ? '' : 'disabled'} />
+          <button id="imp-fetch-btn" class="btn-sub" type="button" ${isOnline ? '' : 'disabled'}>讀取相簿照片</button>
+        </div>
+        <p class="sub-hint" style="margin-top:5px">
+          ${isOnline
+            ? '請確認相簿已開啟「連結分享」（唯讀解析公開照片，不會要求相簿權限）。若讀取受限，可改用下方方法 B。'
+            : '本機試玩模式不連線解析分享連結；請切換至「線上正式局」使用，或先用下方方法 B 手動貼上網址。'}
+        </p>
+      </div>
+
+      <div class="imp-section">
+        <div class="imp-section-title">方法 B：手動貼上照片網址／文字清單（線上與本機皆可用）</div>
+        <textarea id="imp-paste-area" class="imp-textarea" placeholder="每行貼一筆 https:// 照片網址&#10;或使用 | 分隔批次格式：&#10;九份老街|https://...|我們吃了什麼？|芋圓|豆花|愛玉|海景超美"></textarea>
+        <div class="inline-btns">
+          <button id="imp-parse-btn" class="btn-wood-opt" type="button">解析清單</button>
+        </div>
+      </div>
+
+      <div id="imp-staging-wrap"></div>
+    `;
+
+    const stagingWrap = document.getElementById('imp-staging-wrap');
+
+    const renderStaging = () => {
+      if (!staged.length) {
+        stagingWrap.innerHTML = '';
+        return;
+      }
+      const checkedCount = staged.filter((s) => s.checked).length;
+      stagingWrap.innerHTML = `
+        <div class="imp-staging-bar">
+          <span>${albumLabel ? `相簿：${escapeHtml(albumLabel)} · ` : ''}共 ${staged.length} 張（已勾選 ${checkedCount} 題）</span>
+          <div class="imp-bulk-controls">
+            <button id="imp-check-all" class="btn-wood-opt" type="button">全選</button>
+            <button id="imp-check-none" class="btn-wood-opt" type="button">取消全選</button>
+            <select id="imp-bulk-tile" class="form-inp" style="margin-top:0;padding:4px 6px;font-size:11.5px">
+              ${tileOptionsHtml(suggestedTileId)}
+            </select>
+            <button id="imp-apply-tile" class="btn-wood-opt" type="button">一鍵套用景點</button>
+          </div>
+        </div>
+        <div class="imp-item-list">
+          ${staged.map((item, idx) => `
+            <div class="imp-item-card" data-imp-idx="${idx}">
+              <div class="imp-item-head">
+                <input class="imp-item-check" type="checkbox" data-f="checked" ${item.checked ? 'checked' : ''} />
+                ${item.thumbUrl ? `<img class="imp-item-thumb" src="${escapeHtml(item.thumbUrl)}" data-lb-url="${escapeHtml(item.photoUrl)}" alt="照片 ${idx + 1}" referrerpolicy="no-referrer" loading="lazy" />` : ''}
+                <div class="imp-item-head-meta">
+                  <select class="form-inp" data-f="tileId">${tileOptionsHtml(item.tileId)}</select>
+                  <input class="form-inp" data-f="q" maxlength="240" value="${escapeHtml(item.q)}" placeholder="題目內容（必填）" />
+                </div>
+              </div>
+              <div class="imp-item-grid">
+                <input class="form-inp" data-f="a" maxlength="120" value="${escapeHtml(item.a)}" placeholder="選項 A 正解（必填）" />
+                <input class="form-inp" data-f="b" maxlength="120" value="${escapeHtml(item.b)}" placeholder="選項 B 干擾（必填）" />
+                <input class="form-inp" data-f="c" maxlength="120" value="${escapeHtml(item.c)}" placeholder="選項 C（選填）" />
+                <input class="form-inp" data-f="fact" maxlength="260" value="${escapeHtml(item.fact)}" placeholder="小知識／回憶說明（選填）" />
+              </div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="inline-btns" style="margin-top:8px">
+          <button id="imp-submit-btn" class="btn-yes" type="button" style="width:100%">一次匯入已勾選（${checkedCount} 題）</button>
+        </div>
+        <p class="sub-hint">單次最多批次匯入 20 題；出題時選項會自動隨機洗牌。</p>
+      `;
+
+      const updateCountLabel = () => {
+        const cnt = staged.filter((s) => s.checked).length;
+        const submitBtn = document.getElementById('imp-submit-btn');
+        if (submitBtn) submitBtn.textContent = `一次匯入已勾選（${cnt} 題）`;
+      };
+
+      stagingWrap.querySelectorAll('.imp-item-card').forEach((card) => {
+        const idx = Number(card.dataset.impIdx);
+        card.querySelectorAll('[data-f]').forEach((el) => {
+          const field = el.dataset.f;
+          const onChange = () => {
+            if (field === 'checked') {
+              staged[idx].checked = Boolean(el.checked);
+              updateCountLabel();
+            } else if (field === 'tileId') {
+              const prevTile = this.game.state.tiles[staged[idx].tileId];
+              const nextTid = Number(el.value);
+              const nextTile = this.game.state.tiles[nextTid];
+              staged[idx].tileId = nextTid;
+              if (prevTile && nextTile && staged[idx].q === `這張「${prevTile.shortName}」回憶照中，我們當時在做什麼？`) {
+                staged[idx].q = `這張「${nextTile.shortName}」回憶照中，我們當時在做什麼？`;
+                const qInp = card.querySelector('[data-f="q"]');
+                if (qInp) qInp.value = staged[idx].q;
+              }
+            } else {
+              staged[idx][field] = el.value;
+            }
+          };
+          el.addEventListener(field === 'checked' || field === 'tileId' ? 'change' : 'input', onChange);
+        });
+        const thumb = card.querySelector('.imp-item-thumb');
+        if (thumb) {
+          thumb.onclick = () => {
+            const tile = this.game.state.tiles[staged[idx].tileId];
+            this.openPhotoLightboxModal(thumb.dataset.lbUrl, tile?.shortName || '回憶照片', () => {
+              this.openMemoriesModal('import');
+            });
+          };
+        }
+      });
+
+      document.getElementById('imp-check-all')?.addEventListener('click', () => {
+        staged.forEach((s) => { s.checked = true; });
+        renderStaging();
+      });
+      document.getElementById('imp-check-none')?.addEventListener('click', () => {
+        staged.forEach((s) => { s.checked = false; });
+        renderStaging();
+      });
+      document.getElementById('imp-apply-tile')?.addEventListener('click', () => {
+        const nextTid = Number(document.getElementById('imp-bulk-tile')?.value);
+        const nextTile = this.game.state.tiles[nextTid];
+        if (!nextTile) return;
+        suggestedTileId = nextTid;
+        staged.forEach((s) => {
+          const prevTile = this.game.state.tiles[s.tileId];
+          s.tileId = nextTid;
+          if (!s.q || (prevTile && s.q === `這張「${prevTile.shortName}」回憶照中，我們當時在做什麼？`)) {
+            s.q = `這張「${nextTile.shortName}」回憶照中，我們當時在做什麼？`;
+          }
+        });
+        renderStaging();
+        this.showToast(`已全部套用景點：${nextTile.shortName}`);
+      });
+
+      document.getElementById('imp-submit-btn')?.addEventListener('click', async () => {
+        const picked = staged.filter((s) => s.checked);
+        if (picked.length === 0) {
+          this.showToast('請至少勾選 1 題再匯入');
+          return;
+        }
+        if (picked.length > 20) {
+          this.showToast('單次最多批次匯入 20 題，請先減少勾選數量');
+          return;
+        }
+        const items = [];
+        for (let i = 0; i < picked.length; i++) {
+          const s = picked[i];
+          const q = (s.q || '').trim();
+          const a = (s.a || '').trim();
+          const b = (s.b || '').trim();
+          const c = (s.c || '').trim();
+          const fact = (s.fact || '').trim();
+          const photoUrl = (s.photoUrl || '').trim();
+          if (!q || !a || !b) {
+            this.showToast(`第 ${i + 1} 題請填寫題目與選項 A/B`);
+            return;
+          }
+          if (photoUrl && !/^https:\/\/.+/i.test(photoUrl)) {
+            this.showToast(`第 ${i + 1} 題的照片連結僅支援 https://`);
+            return;
+          }
+          items.push({
+            tileId: Number(s.tileId),
+            q,
+            options: c ? [a, b, c] : [a, b],
+            answer: 0,
+            ...(fact ? { fact } : {}),
+            photoUrl
+          });
+        }
+
+        const submitBtn = document.getElementById('imp-submit-btn');
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = '匯入中…';
+        }
+
+        if (this.isOnline()) {
+          const res = await this.online.dispatchAction('batchAddCustomQuizzes', { items });
+          if (!res.ok) {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = `一次匯入已勾選（${picked.length} 題）`;
+            }
+            this.showToast(res.error || '批次匯入失敗');
+            return;
+          }
+          this.showToast(`成功匯入 ${res.importedCount || items.length} 題線上專屬回憶題！`);
+          this.openMemoriesModal('manage');
+          return;
+        }
+
+        const added = this.game.batchAddCustomQuizzes(items);
+        if (added > 0) {
+          this.showToast(`成功匯入 ${added} 題專屬回憶題！`);
+          this.openMemoriesModal('manage');
+        } else {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = `一次匯入已勾選（${picked.length} 題）`;
+          }
+          this.showToast('批次匯入失敗，請檢查欄位內容');
+        }
+      });
+    };
+
+    document.getElementById('imp-fetch-btn')?.addEventListener('click', async () => {
+      const urlInp = document.getElementById('imp-album-url');
+      const fetchBtn = document.getElementById('imp-fetch-btn');
+      const url = (urlInp?.value || '').trim();
+      if (!url) {
+        this.showToast('請先貼上 Google 相簿分享連結');
+        return;
+      }
+      if (fetchBtn) {
+        fetchBtn.disabled = true;
+        fetchBtn.textContent = '讀取中…';
+      }
+      const res = await this.online.parseGooglePhotosAlbum(url);
+      if (fetchBtn) {
+        fetchBtn.disabled = false;
+        fetchBtn.textContent = '讀取相簿照片';
+      }
+      if (!res.ok) {
+        this.showToast(res.error || '相簿讀取失敗，可改用下方手動貼上');
+        return;
+      }
+      albumLabel = res.albumTitle || '已讀取分享相簿';
+      suggestedTileId = Number.isInteger(res.suggestedTileId) ? res.suggestedTileId : defaultTileId;
+      const tObj = this.game.state.tiles[suggestedTileId];
+      staged = (res.photos || []).map((p, i) => ({
+        checked: i < 20,
+        tileId: suggestedTileId,
+        thumbUrl: p.thumbUrl || p.photoUrl,
+        photoUrl: p.photoUrl,
+        q: `這張「${tObj?.shortName || '景點'}」回憶照中，我們當時在做什麼？`,
+        a: '',
+        b: '',
+        c: '',
+        fact: ''
+      }));
+      renderStaging();
+      this.showToast(`已讀出 ${staged.length} 張照片！補上選項即可批次匯入`);
+    });
+
+    document.getElementById('imp-parse-btn')?.addEventListener('click', () => {
+      const rawText = (document.getElementById('imp-paste-area')?.value || '').trim();
+      if (!rawText) {
+        this.showToast('請先貼上照片網址或 | 分隔清單');
+        return;
+      }
+      const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const parsed = [];
+      let skipped = 0;
+      for (const line of lines) {
+        if (line.includes('|')) {
+          const cols = line.split('|').map((s) => s.trim());
+          const matchedTid = this._matchLandTileByName(cols[0], lands) ?? defaultTileId;
+          const photoUrl = cols[1] || '';
+          if (photoUrl && !/^https:\/\/.+/i.test(photoUrl)) {
+            skipped += 1;
+            continue;
+          }
+          const tObj = this.game.state.tiles[matchedTid];
+          parsed.push({
+            checked: parsed.length < 20,
+            tileId: matchedTid,
+            thumbUrl: photoUrl,
+            photoUrl,
+            q: cols[2] || `這張「${tObj?.shortName || '景點'}」回憶照中，我們當時在做什麼？`,
+            a: cols[3] || '',
+            b: cols[4] || '',
+            c: cols[5] || '',
+            fact: cols[6] || ''
+          });
+        } else if (/^https:\/\/.+/i.test(line)) {
+          const tObj = this.game.state.tiles[defaultTileId];
+          parsed.push({
+            checked: parsed.length < 20,
+            tileId: defaultTileId,
+            thumbUrl: line,
+            photoUrl: line,
+            q: `這張「${tObj?.shortName || '景點'}」回憶照中，我們當時在做什麼？`,
+            a: '',
+            b: '',
+            c: '',
+            fact: ''
+          });
+        } else {
+          skipped += 1;
+        }
+      }
+      if (parsed.length === 0) {
+        this.showToast('沒有解析出合法的 https:// 照片網址或題目');
+        return;
+      }
+      albumLabel = skipped ? `手動清單（略過 ${skipped} 行）` : '手動清單';
+      suggestedTileId = parsed[0].tileId;
+      staged = parsed;
+      renderStaging();
+      this.showToast(`已解析 ${parsed.length} 筆待匯入題目`);
+    });
+  }
+
+  openPhotoLightboxModal(photoUrl, caption = '旅遊回憶照片', onBack = null) {
+    if (typeof photoUrl !== 'string' || !/^https:\/\/.+/i.test(photoUrl)) return;
+    this.showModal({
+      dismissable: true,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-pink">照片預覽</span>
+          <h3>${escapeHtml(caption || '旅遊回憶照片')}</h3>
+        </div>
+        <div class="wood-body">
+          <img class="photo-lightbox-img" src="${escapeHtml(photoUrl)}" alt="${escapeHtml(caption)}" referrerpolicy="no-referrer" />
+        </div>
+        <div class="wood-actions">
+          <button class="btn-yes" data-val="close">${onBack ? '返回管理' : '關閉'}</button>
+        </div>
+      `
+    }).then(() => {
+      if (typeof onBack === 'function') onBack();
+    });
+  }
+
+  openAddCustomQuizModal(tile, opts = {}) {
+    return this.openCustomQuizEditorModal({ tile, mode: 'add', existing: null, returnToManage: Boolean(opts.returnToManage) });
+  }
+
+  openCustomQuizEditorModal({ tile, mode = 'add', existing = null, returnToManage = false } = {}) {
     if (this.game.isGuestView()) {
-      this.showToast('訪客模式無法新增自訂題！');
+      this.showToast('訪客模式無法新增或編輯自訂題！');
       return;
     }
+    const isEdit = mode === 'edit' && existing;
+    const lands = this.game.state.tiles.filter((t) => t.type === 'land');
+    const curOpts = isEdit && Array.isArray(existing.options) ? existing.options : ['', '', '', ''];
+    const curAns = isEdit && Number.isInteger(existing.answer) ? existing.answer : 0;
+    const curFact = isEdit ? (existing.fact || '') : '';
+    const curPhoto = isEdit ? (existing.photoUrl || '') : '';
+    const curQ = isEdit ? (existing.q || '') : '';
+
+    const tileSelectOpts = lands
+      .map((t) => `<option value="${t.id}" ${t.id === tile.id ? 'selected' : ''}>#${t.id} ${escapeHtml(t.name)}</option>`)
+      .join('');
+
     this.el.modalBackdrop.classList.add('open');
     this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
       <div class="wood-header">
-        <span class="modal-badge badge-gold">雙人專屬</span>
-        <h3>新增「${escapeHtml(tile.name)}」回憶題</h3>
+        <span class="modal-badge badge-gold">${isEdit ? '編輯回憶題' : '雙人專屬'}</span>
+        <h3>${isEdit ? '編輯' : '新增'}「${escapeHtml(tile.name)}」回憶題</h3>
       </div>
       <div class="wood-body">
-        <label class="form-lbl">題目內容<input id="cq-q" class="form-inp" maxlength="240" placeholder="例如：我們那天在這裡點了什麼？" /></label>
-        <label class="form-lbl">選項 A（正解・出題時自動隨機洗牌）<input id="cq-a" class="form-inp" maxlength="120" placeholder="正解選項" /></label>
-        <label class="form-lbl">選項 B<input id="cq-b" class="form-inp" maxlength="120" placeholder="干擾選項 1" /></label>
-        <label class="form-lbl">選項 C（選填）<input id="cq-c" class="form-inp" maxlength="120" placeholder="干擾選項 2" /></label>
-        <label class="form-lbl">小知識／回憶說明（選填）<input id="cq-fact" class="form-inp" maxlength="260" placeholder="例如：那天海風超涼，排隊排了 20 分鐘！" /></label>
-        <label class="form-lbl">照片連結（選填，僅限 https://）<input id="cq-photo" class="form-inp" type="url" placeholder="https://..." /></label>
+        <label class="form-lbl">所屬景點
+          <select id="cq-tile" class="form-inp">${tileSelectOpts}</select>
+        </label>
+        <label class="form-lbl">題目內容<input id="cq-q" class="form-inp" maxlength="240" value="${escapeHtml(curQ)}" placeholder="例如：我們那天在這裡點了什麼？" /></label>
+        <label class="form-lbl">選項 A<input id="cq-a" class="form-inp" maxlength="120" value="${escapeHtml(curOpts[0] || '')}" placeholder="選項 1" /></label>
+        <label class="form-lbl">選項 B<input id="cq-b" class="form-inp" maxlength="120" value="${escapeHtml(curOpts[1] || '')}" placeholder="選項 2" /></label>
+        <label class="form-lbl">選項 C（選填）<input id="cq-c" class="form-inp" maxlength="120" value="${escapeHtml(curOpts[2] || '')}" placeholder="選項 3" /></label>
+        <label class="form-lbl">選項 D（選填）<input id="cq-d" class="form-inp" maxlength="120" value="${escapeHtml(curOpts[3] || '')}" placeholder="選項 4" /></label>
+        <label class="form-lbl">正確答案（出題時會自動隨機洗牌）
+          <select id="cq-answer" class="form-inp">
+            <option value="0" ${curAns === 0 ? 'selected' : ''}>選項 A</option>
+            <option value="1" ${curAns === 1 ? 'selected' : ''}>選項 B</option>
+            <option value="2" ${curAns === 2 ? 'selected' : ''}>選項 C</option>
+            <option value="3" ${curAns === 3 ? 'selected' : ''}>選項 D</option>
+          </select>
+        </label>
+        <label class="form-lbl">小知識／回憶說明（選填）<input id="cq-fact" class="form-inp" maxlength="260" value="${escapeHtml(curFact)}" placeholder="例如：那天海風超涼，排隊排了 20 分鐘！" /></label>
+        <label class="form-lbl">照片連結（選填，僅限 https://）<input id="cq-photo" class="form-inp" type="url" value="${escapeHtml(curPhoto)}" placeholder="https://..." /></label>
+        <div id="cq-photo-preview-wrap" class="cq-preview-box" hidden>
+          <img id="cq-preview-img" class="cq-preview-img" alt="回憶照片即時預覽" referrerpolicy="no-referrer" hidden />
+          <div id="cq-preview-status" class="cq-preview-status"></div>
+        </div>
         <p class="sub-hint">訪客模式無法查看或編輯自訂題與私人照片；線上模式正解僅於後端比對，出題時選項會自動隨機打亂。</p>
       </div>
       <div class="wood-actions">
-        <button id="cq-save" class="btn-yes" type="button">儲存題目</button>
+        <button id="cq-save" class="btn-yes" type="button">${isEdit ? '儲存變更' : '儲存題目'}</button>
         <button id="cq-cancel" class="btn-no" type="button">取消</button>
       </div>
     `;
+
+    const cInp = document.getElementById('cq-c');
+    const dInp = document.getElementById('cq-d');
+    const ansSel = document.getElementById('cq-answer');
+    const syncAnswerOptions = () => {
+      const hasC = Boolean(cInp.value.trim());
+      const hasD = hasC && Boolean(dInp.value.trim());
+      ansSel.options[2].disabled = !hasC;
+      ansSel.options[3].disabled = !hasD;
+      if (!hasC && Number(ansSel.value) >= 2) ansSel.value = '0';
+      if (!hasD && Number(ansSel.value) === 3) ansSel.value = '0';
+    };
+    cInp.addEventListener('input', syncAnswerOptions);
+    dInp.addEventListener('input', syncAnswerOptions);
+    syncAnswerOptions();
+
+    const photoInp = document.getElementById('cq-photo');
+    const prevWrap = document.getElementById('cq-photo-preview-wrap');
+    const prevImg = document.getElementById('cq-preview-img');
+    const prevStatus = document.getElementById('cq-preview-status');
+    let previewToken = 0;
+    let lastPreviewUrl = '';
+
+    const updatePreview = (force = false) => {
+      const url = photoInp.value.trim();
+      if (!force && url === lastPreviewUrl) return;
+      lastPreviewUrl = url;
+      const myToken = ++previewToken;
+      if (!url) {
+        prevWrap.hidden = true;
+        prevImg.hidden = true;
+        prevImg.removeAttribute('src');
+        prevStatus.textContent = '';
+        prevStatus.className = 'cq-preview-status';
+        return;
+      }
+      prevWrap.hidden = false;
+      if (!/^https:\/\/.+/i.test(url)) {
+        prevImg.hidden = true;
+        prevImg.removeAttribute('src');
+        prevStatus.textContent = '圖片無法載入 ⚠️（僅支援 https:// 網址）';
+        prevStatus.className = 'cq-preview-status is-err';
+        return;
+      }
+      prevStatus.textContent = '載入中…';
+      prevStatus.className = 'cq-preview-status';
+      prevImg.hidden = true;
+      prevImg.onload = () => {
+        if (myToken !== previewToken) return;
+        prevImg.hidden = false;
+        prevStatus.textContent = '預覽正常 ✅（點圖片可放大）';
+        prevStatus.className = 'cq-preview-status is-ok';
+      };
+      prevImg.onerror = () => {
+        if (myToken !== previewToken) return;
+        prevImg.hidden = true;
+        prevStatus.textContent = '圖片無法載入 ⚠️（請確認網址可公開讀取）';
+        prevStatus.className = 'cq-preview-status is-err';
+      };
+      prevImg.src = url;
+    };
+
+    photoInp.addEventListener('input', () => updatePreview(false));
+    photoInp.addEventListener('blur', () => updatePreview(false));
+    photoInp.addEventListener('paste', () => setTimeout(() => updatePreview(false), 20));
+    prevImg.onclick = () => {
+      const u = photoInp.value.trim();
+      if (/^https:\/\/.+/i.test(u)) {
+        this.openPhotoLightboxModal(u, document.getElementById('cq-q')?.value.trim() || tile.name, () => {
+          this.openCustomQuizEditorModal({
+            tile: this.game.state.tiles[Number(document.getElementById('cq-tile')?.value) || tile.id] || tile,
+            mode,
+            existing: {
+              ...(existing || {}),
+              q: document.getElementById('cq-q')?.value || curQ,
+              options: [
+                document.getElementById('cq-a')?.value || '',
+                document.getElementById('cq-b')?.value || '',
+                document.getElementById('cq-c')?.value || '',
+                document.getElementById('cq-d')?.value || ''
+              ].filter(Boolean),
+              answer: Number(ansSel.value || 0),
+              fact: document.getElementById('cq-fact')?.value || '',
+              photoUrl: u
+            },
+            returnToManage
+          });
+        });
+      }
+    };
+    if (curPhoto) updatePreview();
+
     document.getElementById('cq-cancel').onclick = () => {
-      if (returnToManage) this.openMemoriesModal('add');
+      if (returnToManage) this.openMemoriesModal(isEdit ? 'manage' : 'add');
       else this.closeModal();
     };
     document.getElementById('cq-save').onclick = async () => {
+      const targetTileId = Number(document.getElementById('cq-tile').value);
+      const targetTile = this.game.state.tiles[targetTileId] || tile;
       const q = document.getElementById('cq-q').value.trim();
       const a = document.getElementById('cq-a').value.trim();
       const b = document.getElementById('cq-b').value.trim();
-      const c = document.getElementById('cq-c').value.trim();
+      const c = cInp.value.trim();
+      const d = dInp.value.trim();
       const fact = document.getElementById('cq-fact').value.trim();
-      const photoUrl = document.getElementById('cq-photo').value.trim();
+      const photoUrl = photoInp.value.trim();
       if (!q || !a || !b) {
         this.showToast('請至少填寫題目與選項 A/B');
+        return;
+      }
+      if (d && !c) {
+        this.showToast('填寫選項 D 前請先填寫選項 C');
         return;
       }
       if (photoUrl && !/^https:\/\/.+/i.test(photoUrl)) {
         this.showToast('照片連結僅支援 https:// 網址');
         return;
       }
-      const options = c ? [a, b, c] : [a, b];
+      const options = d ? [a, b, c, d] : c ? [a, b, c] : [a, b];
+      const answer = Math.min(options.length - 1, Math.max(0, Number(ansSel.value || 0)));
+
       if (this.isOnline()) {
-        const res = await this.online.dispatchAction('addCustomQuiz', {
-          tileId: tile.id,
-          q,
-          options,
-          answer: 0,
-          ...(fact ? { fact } : {}),
-          photoUrl
-        });
+        const res = isEdit
+          ? await this.online.dispatchAction('editCustomQuiz', {
+              tileId: tile.id,
+              targetTileId,
+              quizId: existing.id,
+              q,
+              options,
+              answer,
+              ...(fact ? { fact } : {}),
+              photoUrl
+            })
+          : await this.online.dispatchAction('addCustomQuiz', {
+              tileId: targetTileId,
+              q,
+              options,
+              answer,
+              ...(fact ? { fact } : {}),
+              photoUrl
+            });
         if (!res.ok) {
-          this.showToast(res.error || '新增回憶題失敗');
+          this.showToast(res.error || (isEdit ? '編輯回憶題失敗' : '新增回憶題失敗'));
           return;
         }
-        this.showToast(`已新增「${tile.name}」線上專屬回憶題！`);
+        this.showToast(isEdit ? `已更新「${targetTile.name}」回憶題！` : `已新增「${targetTile.name}」線上專屬回憶題！`);
         if (returnToManage) this.openMemoriesModal('manage');
         else this.closeModal();
         return;
       }
-      if (this.game.addCustomQuiz(tile.id, { q, options, answer: 0, fact, photoUrl })) {
-        this.showToast(`已新增「${tile.name}」專屬回憶題！`);
+
+      const ok = isEdit
+        ? this.game.updateCustomQuiz(tile.id, existing.id, { targetTileId, q, options, answer, fact, photoUrl })
+        : this.game.addCustomQuiz(targetTileId, { q, options, answer, fact, photoUrl });
+      if (ok) {
+        this.showToast(isEdit ? `已更新「${targetTile.name}」回憶題！` : `已新增「${targetTile.name}」專屬回憶題！`);
         if (returnToManage) this.openMemoriesModal('manage');
         else this.closeModal();
+      } else {
+        this.showToast(isEdit ? '更新失敗，請重試' : '新增失敗，請重試');
       }
     };
   }
