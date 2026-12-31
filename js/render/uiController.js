@@ -1850,19 +1850,58 @@ export class UIController {
   _renderAlbumImportTab(bodyEl, lands) {
     const isOnline = this.isOnline();
     const canFetchAlbum = Boolean(this.online?.canParseGooglePhotosAlbum?.());
-    const defaultTileId = lands[0]?.id ?? 1;
-    const tileOptionsHtml = (selectedId) =>
-      lands
-        .map(
-          (t) =>
-            `<option value="${t.id}" ${t.id === selectedId ? 'selected' : ''}>#${t.id} ${escapeHtml(t.shortName)}</option>`
-        )
-        .join('');
+    const tileOptionsHtml = (selectedId, allowEmpty = true) => {
+      const head = allowEmpty
+        ? `<option value="" ${!Number.isInteger(selectedId) ? 'selected' : ''}>— 請選擇景點 —</option>`
+        : '';
+      return (
+        head +
+        lands
+          .map(
+            (t) =>
+              `<option value="${t.id}" ${t.id === selectedId ? 'selected' : ''}>#${t.id} ${escapeHtml(t.shortName)}</option>`
+          )
+          .join('')
+      );
+    };
+
+    const buildDefaultQ = (tileId, takenDate) => {
+      const tObj = Number.isInteger(tileId) ? this.game.state.tiles[tileId] : null;
+      if (tObj && takenDate) return `這張「${tObj.shortName}」（${takenDate}）回憶照中，我們當時在做什麼？`;
+      if (tObj) return `這張「${tObj.shortName}」回憶照中，我們當時在做什麼？`;
+      if (takenDate) return `這張 ${takenDate} 拍的回憶照中，我們當時在做什麼？`;
+      return '這張回憶照中，我們當時在做什麼？';
+    };
+
+    const isAutoDefaultQ = (q) =>
+      !q ||
+      /^這張(「[^」]+」)?(（\d{4}\/\d{2}\/\d{2}）|\s*\d{4}\/\d{2}\/\d{2}\s*拍的)?回憶照中，我們當時在做什麼？$/.test(q);
+
+    const buildMonthDistractors = (takenDate) => {
+      const m = typeof takenDate === 'string' && takenDate.match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+      if (!m) return null;
+      const baseYear = Number(m[1]);
+      const baseMonth = Number(m[2]); // 1..12
+      const fmt = (y, mo) => `${y}年${mo}月`;
+      const shift = (delta) => {
+        const idx = baseYear * 12 + (baseMonth - 1) + delta;
+        return { y: Math.floor(idx / 12), mo: (idx % 12) + 1 };
+      };
+      const correct = fmt(baseYear, baseMonth);
+      const d1 = shift(-2);
+      const d2 = shift(3);
+      return {
+        correct,
+        wrong1: fmt(d1.y, d1.mo),
+        wrong2: fmt(d2.y, d2.mo)
+      };
+    };
 
     const draft = this._importStagingDraft;
     let staged = Array.isArray(draft?.staged) ? draft.staged : [];
     let albumLabel = draft?.albumLabel || '';
-    let suggestedTileId = Number.isInteger(draft?.suggestedTileId) ? draft.suggestedTileId : defaultTileId;
+    let suggestedTileId = Number.isInteger(draft?.suggestedTileId) ? draft.suggestedTileId : null;
+    let fromAlbumFetch = Boolean(draft?.fromAlbumFetch);
     const savedAlbumUrl = draft?.albumUrl || '';
     const savedPasteText = draft?.pasteText || '';
 
@@ -1871,6 +1910,7 @@ export class UIController {
         staged,
         albumLabel,
         suggestedTileId,
+        fromAlbumFetch,
         albumUrl: document.getElementById('imp-album-url')?.value ?? savedAlbumUrl,
         pasteText: document.getElementById('imp-paste-area')?.value ?? savedPasteText
       };
@@ -1878,7 +1918,7 @@ export class UIController {
 
     let fetchHint = '';
     if (canFetchAlbum && isOnline) {
-      fetchHint = '請確認相簿已開啟「連結分享」（唯讀解析公開照片，不會要求相簿權限）。若讀取受限，可改用下方方法 B。';
+      fetchHint = '請確認相簿已開啟「連結分享」（唯讀解析公開照片）。若想自動偵測每張地點，請一併開啟相簿的「分享相片位置資訊」。';
     } else if (canFetchAlbum && !isOnline) {
       fetchHint = '試玩模式已開放讀取 Google 相簿公開分享連結！解析後的題目會儲存在本機試玩進度中，不會影響線上正式局。';
     } else {
@@ -1911,25 +1951,55 @@ export class UIController {
 
     const stagingWrap = document.getElementById('imp-staging-wrap');
 
+    const renderLocationBadge = (item) => {
+      const src = item.locationSource || (Number.isInteger(item.tileId) ? 'manual' : 'none');
+      if (src === 'exif_gps' || src === 'album_gps' || src === 'photo_page_gps') {
+        const dist = typeof item.distanceKm === 'number' ? ` 約 ${item.distanceKm} km` : '';
+        return `<span class="imp-pill imp-loc-gps">📍 GPS${dist}</span>`;
+      }
+      if (src === 'text_match' || src === 'album_title') {
+        const label = item.locationLabel ? `（${escapeHtml(item.locationLabel)}）` : '';
+        return `<span class="imp-pill imp-loc-text">📍 地名比對${label}</span>`;
+      }
+      if (src === 'overseas_gps') {
+        const label = item.locationLabel ? `（${escapeHtml(item.locationLabel)}）` : '';
+        return `<span class="imp-pill imp-loc-overseas">✈️ 海外拍攝${label}</span>`;
+      }
+      if (!Number.isInteger(item.tileId)) {
+        return `<span class="imp-pill imp-loc-miss">⚠️ 未偵測到地點，請選景點</span>`;
+      }
+      return '';
+    };
+
     const renderStaging = () => {
       if (!staged.length) {
         stagingWrap.innerHTML = '';
         return;
       }
       const checkedCount = staged.filter((s) => s.checked).length;
+      const locatedCount = staged.filter((s) => Number.isInteger(s.tileId)).length;
+      const datedCount = staged.filter((s) => Boolean(s.takenDate)).length;
+      const bulkDefaultId = Number.isInteger(suggestedTileId) ? suggestedTileId : (lands[0]?.id ?? 1);
+      const showGpsTip = fromAlbumFetch && staged.length > 0 && locatedCount === 0;
+
       stagingWrap.innerHTML = `
         <div class="imp-staging-bar">
-          <span>${albumLabel ? `相簿：${escapeHtml(albumLabel)} · ` : ''}共 ${staged.length} 張（已勾選 ${checkedCount} 題）</span>
+          <span>${albumLabel ? `相簿：${escapeHtml(albumLabel)} · ` : ''}共 ${staged.length} 張 · 已定位 ${locatedCount} 張 · 含日期 ${datedCount} 張（已勾選 ${checkedCount} 題）</span>
           <div class="imp-bulk-controls">
             <button id="imp-check-all" class="btn-wood-opt" type="button">全選</button>
             <button id="imp-check-none" class="btn-wood-opt" type="button">取消全選</button>
             <select id="imp-bulk-tile" class="form-inp" style="margin-top:0;padding:4px 6px;font-size:11.5px">
-              ${tileOptionsHtml(suggestedTileId)}
+              ${tileOptionsHtml(bulkDefaultId, false)}
             </select>
             <button id="imp-apply-tile" class="btn-wood-opt" type="button">一鍵套用景點</button>
             <button id="imp-clear-draft" class="btn-wood-opt" type="button">清空暫存</button>
           </div>
         </div>
+        ${showGpsTip ? `
+          <div class="imp-gps-tip">
+            💡 此分享連結未包含照片 GPS 位置（Google 相簿預設會隱藏分享相簿的地點）。若想自動辨識每張照片地點，請在 Google 相簿開啟該相簿右上角「⋮ → 選項 → 分享相片位置資訊」後重新讀取，或直接在下方各卡選擇景點。
+          </div>
+        ` : ''}
         <div class="imp-item-list">
           ${staged.map((item, idx) => `
             <div class="imp-item-card" data-imp-idx="${idx}">
@@ -1937,9 +2007,18 @@ export class UIController {
                 <input class="imp-item-check" type="checkbox" data-f="checked" ${item.checked ? 'checked' : ''} />
                 ${item.thumbUrl ? `<img class="imp-item-thumb" src="${escapeHtml(item.thumbUrl)}" data-lb-url="${escapeHtml(item.photoUrl)}" alt="照片 ${idx + 1}" referrerpolicy="no-referrer" loading="lazy" />` : ''}
                 <div class="imp-item-head-meta">
-                  <select class="form-inp" data-f="tileId">${tileOptionsHtml(item.tileId)}</select>
+                  <select class="form-inp ${Number.isInteger(item.tileId) ? '' : 'is-unset'}" data-f="tileId">${tileOptionsHtml(item.tileId, true)}</select>
                   <input class="form-inp" data-f="q" maxlength="240" value="${escapeHtml(item.q)}" placeholder="題目內容（必填）" />
                 </div>
+              </div>
+              <div class="imp-meta-row">
+                ${item.takenDate ? `<span class="imp-pill">📅 ${escapeHtml(item.takenDate)}</span>` : ''}
+                ${renderLocationBadge(item)}
+              </div>
+              <div class="imp-tpl-row">
+                <button class="imp-tpl-btn" data-tpl="clothes" type="button">👕 衣服顏色</button>
+                ${item.takenDate ? `<button class="imp-tpl-btn" data-tpl="date" type="button">📅 什麼時候</button>` : ''}
+                <button class="imp-tpl-btn" data-tpl="activity" type="button">📍 當時在做什麼</button>
               </div>
               <div class="imp-item-grid">
                 <input class="form-inp" data-f="a" maxlength="120" value="${escapeHtml(item.a)}" placeholder="選項 A 正解（必填）" />
@@ -1971,12 +2050,12 @@ export class UIController {
               staged[idx].checked = Boolean(el.checked);
               updateCountLabel();
             } else if (field === 'tileId') {
-              const prevTile = this.game.state.tiles[staged[idx].tileId];
-              const nextTid = Number(el.value);
-              const nextTile = this.game.state.tiles[nextTid];
-              staged[idx].tileId = nextTid;
-              if (prevTile && nextTile && staged[idx].q === `這張「${prevTile.shortName}」回憶照中，我們當時在做什麼？`) {
-                staged[idx].q = `這張「${nextTile.shortName}」回憶照中，我們當時在做什麼？`;
+              const rawVal = el.value;
+              const nextTid = rawVal === '' ? null : Number(rawVal);
+              staged[idx].tileId = Number.isInteger(nextTid) ? nextTid : null;
+              el.classList.toggle('is-unset', !Number.isInteger(staged[idx].tileId));
+              if (isAutoDefaultQ(staged[idx].q)) {
+                staged[idx].q = buildDefaultQ(staged[idx].tileId, staged[idx].takenDate);
                 const qInp = card.querySelector('[data-f="q"]');
                 if (qInp) qInp.value = staged[idx].q;
               }
@@ -1987,12 +2066,43 @@ export class UIController {
           };
           el.addEventListener(field === 'checked' || field === 'tileId' ? 'change' : 'input', onChange);
         });
+        card.querySelectorAll('.imp-tpl-btn').forEach((btn) => {
+          btn.onclick = () => {
+            const tpl = btn.dataset.tpl;
+            const item = staged[idx];
+            const tObj = Number.isInteger(item.tileId) ? this.game.state.tiles[item.tileId] : null;
+            const spot = tObj ? `「${tObj.shortName}」` : '';
+            if (tpl === 'clothes') {
+              item.q = `這張${spot}照片中，主角穿的衣服是什麼顏色？`;
+              const qInp = card.querySelector('[data-f="q"]');
+              if (qInp) qInp.value = item.q;
+            } else if (tpl === 'date') {
+              const dObj = buildMonthDistractors(item.takenDate);
+              item.q = `這張${spot}照片是我們什麼時候去玩的？`;
+              if (dObj) {
+                item.a = dObj.correct;
+                item.b = dObj.wrong1;
+                item.c = dObj.wrong2;
+                item.fact = `拍攝於 ${item.takenDate}！`;
+              }
+              ['q', 'a', 'b', 'c', 'fact'].forEach((k) => {
+                const inp = card.querySelector(`[data-f="${k}"]`);
+                if (inp) inp.value = item[k] || '';
+              });
+            } else if (tpl === 'activity') {
+              item.q = buildDefaultQ(item.tileId, item.takenDate);
+              const qInp = card.querySelector('[data-f="q"]');
+              if (qInp) qInp.value = item.q;
+            }
+            syncDraft();
+          };
+        });
         const thumb = card.querySelector('.imp-item-thumb');
         if (thumb) {
           thumb.onclick = () => {
             syncDraft();
-            const tile = this.game.state.tiles[staged[idx].tileId];
-            this.openPhotoLightboxModal(thumb.dataset.lbUrl, tile?.shortName || '回憶照片', () => {
+            const tile = Number.isInteger(staged[idx].tileId) ? this.game.state.tiles[staged[idx].tileId] : null;
+            this.openPhotoLightboxModal(thumb.dataset.lbUrl, tile?.shortName || staged[idx].takenDate || '回憶照片', () => {
               this.openMemoriesModal('import');
             });
           };
@@ -2015,10 +2125,9 @@ export class UIController {
         if (!nextTile) return;
         suggestedTileId = nextTid;
         staged.forEach((s) => {
-          const prevTile = this.game.state.tiles[s.tileId];
           s.tileId = nextTid;
-          if (!s.q || (prevTile && s.q === `這張「${prevTile.shortName}」回憶照中，我們當時在做什麼？`)) {
-            s.q = `這張「${nextTile.shortName}」回憶照中，我們當時在做什麼？`;
+          if (isAutoDefaultQ(s.q)) {
+            s.q = buildDefaultQ(nextTid, s.takenDate);
           }
         });
         syncDraft();
@@ -2028,7 +2137,8 @@ export class UIController {
       document.getElementById('imp-clear-draft')?.addEventListener('click', () => {
         staged = [];
         albumLabel = '';
-        suggestedTileId = defaultTileId;
+        suggestedTileId = null;
+        fromAlbumFetch = false;
         this._importStagingDraft = null;
         renderStaging();
         this.showToast('已清空暫存清單');
@@ -2047,6 +2157,11 @@ export class UIController {
         const items = [];
         for (let i = 0; i < picked.length; i++) {
           const s = picked[i];
+          const tid = s.tileId;
+          if (!Number.isInteger(tid) || this.game.state.tiles[tid]?.type !== 'land') {
+            this.showToast(`第 ${i + 1} 題尚未選擇景點，請先指定景點或取消勾選`);
+            return;
+          }
           const q = (s.q || '').trim();
           const a = (s.a || '').trim();
           const b = (s.b || '').trim();
@@ -2062,7 +2177,7 @@ export class UIController {
             return;
           }
           items.push({
-            tileId: Number(s.tileId),
+            tileId: tid,
             q,
             options: c ? [a, b, c] : [a, b],
             answer: 0,
@@ -2136,22 +2251,35 @@ export class UIController {
         return;
       }
       albumLabel = res.albumTitle || '已讀取分享相簿';
-      suggestedTileId = Number.isInteger(res.suggestedTileId) ? res.suggestedTileId : defaultTileId;
-      const tObj = this.game.state.tiles[suggestedTileId];
-      staged = (res.photos || []).map((p, i) => ({
-        checked: i < 20,
-        tileId: suggestedTileId,
-        thumbUrl: p.thumbUrl || p.photoUrl,
-        photoUrl: p.photoUrl,
-        q: `這張「${tObj?.shortName || '景點'}」回憶照中，我們當時在做什麼？`,
-        a: '',
-        b: '',
-        c: '',
-        fact: ''
-      }));
+      suggestedTileId = Number.isInteger(res.suggestedTileId) ? res.suggestedTileId : null;
+      fromAlbumFetch = true;
+      staged = (res.photos || []).map((p, i) => {
+        const tileId = Number.isInteger(p.suggestedTileId) ? p.suggestedTileId : null;
+        const takenDate = typeof p.takenDate === 'string' ? p.takenDate : '';
+        return {
+          checked: i < 20,
+          tileId,
+          takenDate,
+          locationSource: p.locationSource || (Number.isInteger(tileId) ? 'album_title' : 'none'),
+          locationLabel: p.locationLabel || '',
+          distanceKm: typeof p.distanceKm === 'number' ? p.distanceKm : null,
+          thumbUrl: p.thumbUrl || p.photoUrl,
+          photoUrl: p.photoUrl,
+          q: buildDefaultQ(tileId, takenDate),
+          a: '',
+          b: '',
+          c: '',
+          fact: ''
+        };
+      });
       syncDraft();
       renderStaging();
-      this.showToast(`已讀出 ${staged.length} 張照片！補上選項即可批次匯入`);
+      const locCnt = staged.filter((s) => Number.isInteger(s.tileId)).length;
+      if (locCnt > 0) {
+        this.showToast(`已讀出 ${staged.length} 張照片（自動定位 ${locCnt} 張）！`);
+      } else {
+        this.showToast(`已讀出 ${staged.length} 張照片，未偵測到地點，請為各張選擇景點`);
+      }
     });
 
     document.getElementById('imp-parse-btn')?.addEventListener('click', () => {
@@ -2166,32 +2294,38 @@ export class UIController {
       for (const line of lines) {
         if (line.includes('|')) {
           const cols = line.split('|').map((s) => s.trim());
-          const matchedTid = this._matchLandTileByName(cols[0], lands) ?? defaultTileId;
+          const matchedTid = this._matchLandTileByName(cols[0], lands);
           const photoUrl = cols[1] || '';
           if (photoUrl && !/^https:\/\/.+/i.test(photoUrl)) {
             skipped += 1;
             continue;
           }
-          const tObj = this.game.state.tiles[matchedTid];
           parsed.push({
             checked: parsed.length < 20,
-            tileId: matchedTid,
+            tileId: Number.isInteger(matchedTid) ? matchedTid : null,
+            takenDate: '',
+            locationSource: Number.isInteger(matchedTid) ? 'text_match' : 'none',
+            locationLabel: Number.isInteger(matchedTid) ? (this.game.state.tiles[matchedTid]?.shortName || '') : '',
+            distanceKm: null,
             thumbUrl: photoUrl,
             photoUrl,
-            q: cols[2] || `這張「${tObj?.shortName || '景點'}」回憶照中，我們當時在做什麼？`,
+            q: cols[2] || buildDefaultQ(Number.isInteger(matchedTid) ? matchedTid : null, ''),
             a: cols[3] || '',
             b: cols[4] || '',
             c: cols[5] || '',
             fact: cols[6] || ''
           });
         } else if (/^https:\/\/.+/i.test(line)) {
-          const tObj = this.game.state.tiles[defaultTileId];
           parsed.push({
             checked: parsed.length < 20,
-            tileId: defaultTileId,
+            tileId: null,
+            takenDate: '',
+            locationSource: 'none',
+            locationLabel: '',
+            distanceKm: null,
             thumbUrl: line,
             photoUrl: line,
-            q: `這張「${tObj?.shortName || '景點'}」回憶照中，我們當時在做什麼？`,
+            q: buildDefaultQ(null, ''),
             a: '',
             b: '',
             c: '',
@@ -2206,7 +2340,8 @@ export class UIController {
         return;
       }
       albumLabel = skipped ? `手動清單（略過 ${skipped} 行）` : '手動清單';
-      suggestedTileId = parsed[0].tileId;
+      suggestedTileId = parsed.find((p) => Number.isInteger(p.tileId))?.tileId ?? null;
+      fromAlbumFetch = false;
       staged = parsed;
       syncDraft();
       renderStaging();

@@ -599,36 +599,90 @@ const ALBUM_MAX_REDIRECTS = 3;
 const ALBUM_FETCH_TIMEOUT_MS = 8000;
 const BATCH_QUIZ_LIMIT = 20;
 
+const ALBUM_EXIF_MAX_BYTES = 131072;
+const ALBUM_EXIF_PROBE_LIMIT = 24;
+const ALBUM_EXIF_CONCURRENCY = 6;
+const ALBUM_EXIF_BUDGET_MS = 5000;
+const ALBUM_EXIF_TIMEOUT_MS = 2500;
+const ALBUM_PHOTO_PAGE_MAX_BYTES = 512 * 1024;
+const ALBUM_PHOTO_PAGE_LIMIT = 12;
+const ALBUM_PHOTO_PAGE_CONCURRENCY = 4;
+const ALBUM_PHOTO_PAGE_BUDGET_MS = 3500;
+
+const LANDMARK_COORDS = {
+  1: [25.0355, 121.5197],
+  2: [25.0339, 121.5645],
+  3: [25.1282, 121.7436],
+  4: [25.1099, 121.8452],
+  6: [24.8268, 121.7717],
+  7: [24.6766, 121.7695],
+  8: [24.5967, 121.8511],
+  9: [24.1932, 121.6736],
+  10: [24.1585, 121.6213],
+  11: [24.0277, 121.6291],
+  13: [23.0977, 121.2139],
+  14: [22.9125, 121.1213],
+  15: [23.1248, 121.4106],
+  17: [22.5070, 120.9616],
+  18: [22.0041, 120.7440],
+  19: [21.9449, 120.7995],
+  20: [21.9022, 120.8520],
+  22: [22.6199, 120.2816],
+  23: [22.6805, 120.2929],
+  24: [23.0016, 120.1606],
+  25: [22.9975, 120.2025],
+  26: [23.0108, 120.1997],
+  27: [23.5105, 120.8065],
+  29: [23.8588, 120.9160],
+  30: [24.1449, 120.6844],
+  31: [24.1788, 120.6467],
+  33: [24.8045, 120.9657],
+  34: [24.8837, 121.2877],
+  35: [25.1704, 121.4394]
+};
+
 const TILE_KEYWORD_MATCHERS = [
-  [2, ['台北101', '101大樓', 'taipei 101', '信義']],
-  [1, ['中正紀念堂', '中正堂', '兩廳院', '自由廣場']],
-  [3, ['基隆廟口', '基隆', '廟口夜市']],
-  [4, ['九份老街', '九份']],
-  [6, ['礁溪溫泉', '礁溪']],
-  [7, ['羅東夜市', '羅東']],
-  [8, ['蘇澳冷泉', '蘇澳']],
-  [9, ['清水斷崖', '清水']],
-  [10, ['太魯閣峽谷', '太魯閣']],
-  [11, ['七星潭']],
-  [13, ['伯朗大道', '池上', '伯朗', '金城武樹']],
-  [14, ['鹿野高台', '鹿野', '熱氣球']],
-  [15, ['三仙台']],
-  [17, ['多良車站', '多良']],
-  [18, ['恆春古城', '恆春']],
-  [19, ['墾丁大街', '墾丁']],
-  [20, ['鵝鑾鼻燈塔', '鵝鑾鼻']],
-  [22, ['駁二藝術特區', '駁二']],
-  [23, ['高雄龍虎塔', '龍虎塔', '蓮池潭']],
-  [24, ['安平古堡', '安平']],
-  [25, ['台南赤崁樓', '赤崁樓', '赤崁']],
-  [26, ['花園夜市']],
-  [27, ['阿里山神木', '阿里山']],
-  [29, ['日月潭']],
-  [30, ['台中公園湖心亭', '湖心亭', '台中公園']],
-  [31, ['逢甲夜市', '逢甲']],
-  [33, ['新竹城隍廟', '城隍廟', '新竹']],
-  [34, ['大溪老街', '大溪']],
-  [35, ['淡水老街', '淡水']]
+  [2, ['台北101', '臺北101', '101大樓', 'taipei 101', '信義區', '信義', '象山', '松菸', '松山文創']],
+  [1, ['中正紀念堂', '中正堂', '兩廳院', '自由廣場', '西門町', '大稻埕', '華山', '公館', '永康街', '中正區']],
+  [3, ['基隆廟口', '廟口夜市', '正濱漁港', '和平島', '八斗子', '基隆']],
+  [4, ['九份老街', '九份', '金瓜石', '十分', '平溪', '猴硐', '瑞芳', '野柳', '金山']],
+  [6, ['礁溪溫泉', '礁溪', '頭城', '烏石港', '外澳']],
+  [7, ['羅東夜市', '羅東', '傳藝中心', '傳藝', '冬山', '三星', '宜蘭市']],
+  [8, ['蘇澳冷泉', '蘇澳', '南方澳', '粉鳥林', '東澳']],
+  [9, ['清水斷崖', '崇德']],
+  [10, ['太魯閣峽谷', '太魯閣', '砂卡礑', '燕子口', '天祥', '秀林']],
+  [11, ['七星潭', '東大門夜市', '東大門', '鯉魚潭', '壽豐', '瑞穗', '玉里', '新城']],
+  [13, ['伯朗大道', '金城武樹', '池上', '伯朗', '關山']],
+  [14, ['鹿野高台', '鹿野', '熱氣球', '初鹿', '知本', '台東市', '臺東市', '鐵花村']],
+  [15, ['三仙台', '成功鎮', '都蘭', '東河', '長濱', '小野柳']],
+  [17, ['多良車站', '多良', '太麻里', '大武', '金崙']],
+  [18, ['恆春古城', '恆春', '阿嘉的家', '海生館', '車城', '四重溪', '後壁湖']],
+  [19, ['墾丁大街', '墾丁', '南灣', '白沙灣', '船帆石', '小琉球', '東港']],
+  [20, ['鵝鑾鼻燈塔', '鵝鑾鼻', '龍磐', '最南點', '佳樂水']],
+  [22, ['駁二藝術特區', '駁二', '大港橋', '棧貳庫', '旗津', '西子灣', '愛河', '鹽埕', '鼓山', '六合', '瑞豐']],
+  [23, ['高雄龍虎塔', '龍虎塔', '蓮池潭', '左營', '澄清湖', '義大', '旗山', '美濃']],
+  [24, ['安平古堡', '安平老街', '安平樹屋', '安平', '漁光島', '四草', '七股']],
+  [25, ['台南赤崁樓', '赤崁樓', '赤崁', '神農街', '國華街', '孔廟', '奇美博物館', '林百貨', '中西區']],
+  [26, ['花園夜市', '大東夜市', '武聖夜市']],
+  [27, ['阿里山神木', '阿里山', '奮起湖', '祝山', '太平雲梯', '梅山', '嘉義']],
+  [29, ['日月潭', '伊達邵', '向山', '九族', '清境', '合歡山', '埔里', '集集', '溪頭', '南投']],
+  [30, ['台中公園湖心亭', '湖心亭', '台中公園', '一中街', '宮原眼科', '審計新村', '勤美', '草悟道', '鹿港', '彰化']],
+  [31, ['逢甲夜市', '逢甲', '歌劇院', '秋紅谷', '高美濕地', '彩虹眷村', '東海', '新社', '后里', '西屯']],
+  [33, ['新竹城隍廟', '城隍廟', '南寮', '巨城', '內灣', '北埔', '竹北', '司馬庫斯', '苗栗', '南庄', '大湖', '新竹']],
+  [34, ['大溪老街', '大溪', '石門水庫', '慈湖', '拉拉山', '龍潭', '中壢', '青埔', 'xpark', '桃園']],
+  [35, ['淡水老街', '淡水', '漁人碼頭', '紅毛城', '八里', '北投', '陽明山', '士林', '三芝', '烏來', '碧潭', '板橋', '鶯歌', '三峽']]
+];
+
+const TILE_CITY_FALLBACK_MATCHERS = [
+  [2, ['台北', '臺北', 'taipei']],
+  [35, ['新北', 'new taipei']],
+  [7, ['宜蘭', 'yilan']],
+  [11, ['花蓮', 'hualien']],
+  [14, ['台東', '臺東', 'taitung']],
+  [19, ['屏東', 'pingtung']],
+  [22, ['高雄', 'kaohsiung']],
+  [25, ['台南', '臺南', 'tainan']],
+  [30, ['台中', '臺中', 'taichung']]
 ];
 
 function validateCustomQuizInput(raw) {
@@ -727,15 +781,428 @@ function validateGooglePhotosAlbumUrl(raw) {
   throw makeHttpError(400, '僅支援 photos.app.goo.gl 或 photos.google.com 分享連結。', 'bad_album_url');
 }
 
+function round4(n) {
+  return Math.round(n * 10000) / 10000;
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function findNearestLandmarkByGps(lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return null;
+
+  const inTaiwan = lat >= 21.5 && lat <= 26.5 && lng >= 118.0 && lng <= 122.5;
+  if (!inTaiwan) {
+    return { inTaiwan: false, tileId: null, distanceKm: null, lat: round4(lat), lng: round4(lng) };
+  }
+
+  let bestId = null;
+  let bestKm = Infinity;
+  for (const [idStr, [tLat, tLng]] of Object.entries(LANDMARK_COORDS)) {
+    const d = haversineKm(lat, lng, tLat, tLng);
+    if (d < bestKm) {
+      bestKm = d;
+      bestId = Number(idStr);
+    }
+  }
+  return {
+    inTaiwan: true,
+    tileId: bestId,
+    distanceKm: Math.round(bestKm * 10) / 10,
+    lat: round4(lat),
+    lng: round4(lng)
+  };
+}
+
 function suggestTileIdFromText(text) {
-  if (typeof text !== 'string' || !text.trim()) return null;
-  const lower = text.toLowerCase();
+  if (typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (/^(Asia|America|Europe|Pacific|Africa|Atlantic|Indian|Australia|UTC|GMT)\//i.test(trimmed)) return null;
+  if (/^https?:\/\//i.test(trimmed)) return null;
+  const lower = trimmed.toLowerCase();
   for (const [tileId, keywords] of TILE_KEYWORD_MATCHERS) {
     for (const kw of keywords) {
-      if (lower.includes(kw.toLowerCase())) return tileId;
+      if (lower.includes(kw.toLowerCase())) {
+        return { tileId, matchedKeyword: kw, isCityFallback: false };
+      }
+    }
+  }
+  for (const [tileId, keywords] of TILE_CITY_FALLBACK_MATCHERS) {
+    for (const kw of keywords) {
+      if (lower.includes(kw.toLowerCase())) {
+        return { tileId, matchedKeyword: kw, isCityFallback: true };
+      }
     }
   }
   return null;
+}
+
+function formatTaipeiDateSlash(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '';
+  if (ms < 946684800000 || ms > 2208988800000) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Taipei',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date(ms));
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}/${m}/${d}`;
+  } catch (_) {
+    // ignore
+  }
+  return '';
+}
+
+function parseExifDateStr(str) {
+  if (typeof str !== 'string') return '';
+  const m = str.trim().match(/^(\d{4}):(\d{2}):(\d{2})(?:\s+\d{2}:\d{2}:\d{2})?/);
+  if (!m) return '';
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const da = Number(m[3]);
+  if (y < 1995 || y > 2100 || mo < 1 || mo > 12 || da < 1 || da > 31) return '';
+  return `${m[1]}/${m[2]}/${m[3]}`;
+}
+
+function parseExifFromBuffer(inputBuf) {
+  const result = { lat: null, lng: null, takenDate: '' };
+  if (!inputBuf || inputBuf.length < 16) return result;
+  const buf = Buffer.isBuffer(inputBuf) ? inputBuf : Buffer.from(inputBuf);
+
+  let tiffStart = -1;
+  // Standard JPEG APP1 Exif segment scan
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 4 <= buf.length) {
+      if (buf[offset] !== 0xff) break;
+      const marker = buf[offset + 1];
+      offset += 2;
+      if (marker === 0xda || marker === 0xd9) break; // SOS / EOI
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (offset + 2 > buf.length) break;
+      const segLen = buf.readUInt16BE(offset);
+      if (segLen < 2 || offset + segLen > buf.length) break;
+      if (
+        marker === 0xe1 &&
+        segLen >= 16 &&
+        buf.toString('ascii', offset + 2, offset + 8) === 'Exif\0\0'
+      ) {
+        tiffStart = offset + 8;
+        break;
+      }
+      offset += segLen;
+    }
+  }
+
+  // Fallback signature scan (WebP / PNG / HEIC EXIF chunks within first 128KB)
+  if (tiffStart < 0) {
+    const sig = Buffer.from('Exif\0\0', 'ascii');
+    const maxScan = Math.min(buf.length - 14, ALBUM_EXIF_MAX_BYTES);
+    let idx = buf.indexOf(sig);
+    while (idx >= 0 && idx <= maxScan) {
+      const cand = idx + 6;
+      const magic = buf.toString('ascii', cand, cand + 2);
+      if (
+        (magic === 'II' && buf.readUInt16LE(cand + 2) === 0x002a) ||
+        (magic === 'MM' && buf.readUInt16BE(cand + 2) === 0x002a)
+      ) {
+        tiffStart = cand;
+        break;
+      }
+      idx = buf.indexOf(sig, idx + 1);
+    }
+  }
+
+  if (tiffStart < 0 || tiffStart + 8 > buf.length) return result;
+  const order = buf.toString('ascii', tiffStart, tiffStart + 2);
+  let le = false;
+  if (order === 'II') le = true;
+  else if (order === 'MM') le = false;
+  else return result;
+
+  const u16 = (pos) => (pos >= 0 && pos + 2 <= buf.length ? (le ? buf.readUInt16LE(pos) : buf.readUInt16BE(pos)) : null);
+  const u32 = (pos) => (pos >= 0 && pos + 4 <= buf.length ? (le ? buf.readUInt32LE(pos) : buf.readUInt32BE(pos)) : null);
+
+  if (u16(tiffStart + 2) !== 0x002a) return result;
+  const ifd0Off = u32(tiffStart + 4);
+  if (ifd0Off === null || ifd0Off < 8 || tiffStart + ifd0Off + 2 > buf.length) return result;
+
+  const readIfdEntries = (ifdPos) => {
+    const count = u16(ifdPos);
+    if (count === null || count > 200) return [];
+    const entries = [];
+    for (let i = 0; i < count; i++) {
+      const ep = ifdPos + 2 + i * 12;
+      if (ep + 12 > buf.length) break;
+      entries.push({
+        tag: u16(ep),
+        type: u16(ep + 2),
+        cnt: u32(ep + 4),
+        valPos: ep + 8,
+        valOff: u32(ep + 8)
+      });
+    }
+    return entries;
+  };
+
+  const readAscii = (entry) => {
+    if (!entry || entry.type !== 2 || !entry.cnt || entry.cnt > 64) return '';
+    const start = entry.cnt <= 4 ? entry.valPos : tiffStart + entry.valOff;
+    if (start < 0 || start + entry.cnt > buf.length) return '';
+    return buf.toString('ascii', start, start + entry.cnt).replace(/\0+$/, '').trim();
+  };
+
+  const readRationalTriplet = (entry) => {
+    if (!entry || (entry.type !== 5 && entry.type !== 10) || entry.cnt < 3) return null;
+    const start = tiffStart + entry.valOff;
+    if (start < 0 || start + 24 > buf.length) return null;
+    const vals = [];
+    for (let i = 0; i < 3; i++) {
+      const p = start + i * 8;
+      const num = entry.type === 10 ? (le ? buf.readInt32LE(p) : buf.readInt32BE(p)) : u32(p);
+      const den = entry.type === 10 ? (le ? buf.readInt32LE(p + 4) : buf.readInt32BE(p + 4)) : u32(p + 4);
+      if (num === null || den === null || den === 0) return null;
+      vals.push(num / den);
+    }
+    return vals[0] + vals[1] / 60 + vals[2] / 3600;
+  };
+
+  const ifd0Entries = readIfdEntries(tiffStart + ifd0Off);
+  const exifPtrEntry = ifd0Entries.find((e) => e.tag === 0x8769);
+  const gpsPtrEntry = ifd0Entries.find((e) => e.tag === 0x8825);
+  const ifd0DateEntry = ifd0Entries.find((e) => e.tag === 0x0132);
+  if (ifd0DateEntry) {
+    result.takenDate = parseExifDateStr(readAscii(ifd0DateEntry));
+  }
+
+  if (exifPtrEntry && exifPtrEntry.valOff !== null && tiffStart + exifPtrEntry.valOff + 2 <= buf.length) {
+    const exifEntries = readIfdEntries(tiffStart + exifPtrEntry.valOff);
+    const dto = exifEntries.find((e) => e.tag === 0x9003);
+    const cd = exifEntries.find((e) => e.tag === 0x9004);
+    const parsedDto = parseExifDateStr(readAscii(dto)) || parseExifDateStr(readAscii(cd));
+    if (parsedDto) result.takenDate = parsedDto;
+  }
+
+  if (gpsPtrEntry && gpsPtrEntry.valOff !== null && tiffStart + gpsPtrEntry.valOff + 2 <= buf.length) {
+    const gpsEntries = readIfdEntries(tiffStart + gpsPtrEntry.valOff);
+    const latRef = readAscii(gpsEntries.find((e) => e.tag === 0x0001)).toUpperCase();
+    const latAbs = readRationalTriplet(gpsEntries.find((e) => e.tag === 0x0002));
+    const lngRef = readAscii(gpsEntries.find((e) => e.tag === 0x0003)).toUpperCase();
+    const lngAbs = readRationalTriplet(gpsEntries.find((e) => e.tag === 0x0004));
+    if (latAbs !== null && lngAbs !== null) {
+      let lat = latRef === 'S' ? -latAbs : latAbs;
+      let lng = lngRef === 'W' ? -lngAbs : lngAbs;
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        Math.abs(lat) <= 90 &&
+        Math.abs(lng) <= 180 &&
+        !(Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)
+      ) {
+        result.lat = lat;
+        result.lng = lng;
+      }
+    }
+  }
+
+  return result;
+}
+
+function extractAfDataBlocks(html) {
+  const blocks = [];
+  if (typeof html !== 'string' || !html.includes('AF_initDataCallback')) return blocks;
+  const marker = /AF_initDataCallback\(\{/g;
+  let m;
+  while ((m = marker.exec(html)) !== null && blocks.length < 20) {
+    const slice = html.slice(m.index, Math.min(html.length, m.index + 2500));
+    const keyMatch = slice.match(/key\s*:\s*['"]([^'"]+)['"]/);
+    const key = keyMatch ? keyMatch[1] : '';
+    const dataIdxRel = slice.search(/data\s*:/);
+    if (dataIdxRel < 0) continue;
+
+    let pos = m.index + dataIdxRel;
+    const colonIdx = html.indexOf(':', pos);
+    if (colonIdx < 0) continue;
+    pos = colonIdx + 1;
+    while (pos < html.length && /\s/.test(html[pos])) pos++;
+    if (html.slice(pos, pos + 8) === 'function') {
+      const retIdx = html.indexOf('return', pos);
+      if (retIdx < 0 || retIdx - pos > 60) continue;
+      pos = retIdx + 6;
+      while (pos < html.length && /\s/.test(html[pos])) pos++;
+    }
+    if (html[pos] !== '[') continue;
+
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    let endIdx = -1;
+    for (let i = pos; i < html.length; i++) {
+      const ch = html[i];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = true;
+      } else if (ch === '[') {
+        depth += 1;
+      } else if (ch === ']') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = i + 1;
+          break;
+        }
+      }
+    }
+    if (endIdx <= pos) continue;
+    try {
+      const parsed = JSON.parse(html.slice(pos, endIdx));
+      if (Array.isArray(parsed)) blocks.push({ key, data: parsed });
+    } catch (_) {
+      // skip non-strict JSON block
+    }
+  }
+  return blocks;
+}
+
+function isFloatLike(n) {
+  return typeof n === 'number' && Number.isFinite(n) && !Number.isInteger(n);
+}
+
+function isPlausibleLatLng(lat, lng) {
+  return (
+    isFloatLike(lat) &&
+    isFloatLike(lng) &&
+    Math.abs(lat) >= 1 &&
+    Math.abs(lat) <= 85 &&
+    Math.abs(lng) >= 1 &&
+    Math.abs(lng) <= 180
+  );
+}
+
+function extractLocationFromNode(root) {
+  let gpsTw = null;
+  let gpsAny = null;
+  let textMatch = null;
+  let cityMatch = null;
+  let nodes = 0;
+  const MAX_NODES = 1200;
+
+  const walk = (node, depth) => {
+    if (node === null || node === undefined || depth > 9 || nodes > MAX_NODES) return;
+    nodes += 1;
+    if (typeof node === 'string') {
+      const s = node.trim();
+      if (s.length >= 2 && s.length <= 40 && !/^https?:\/\//i.test(s) && !/^[A-Za-z0-9+/_-]{18,}$/.test(s)) {
+        const hit = suggestTileIdFromText(s);
+        if (hit) {
+          if (!hit.isCityFallback && !textMatch) {
+            textMatch = { tileId: hit.tileId, label: hit.matchedKeyword };
+          } else if (hit.isCityFallback && !cityMatch) {
+            cityMatch = { tileId: hit.tileId, label: hit.matchedKeyword };
+          }
+        }
+      }
+      return;
+    }
+    if (!Array.isArray(node)) return;
+
+    if (node.length === 2 && isPlausibleLatLng(node[0], node[1])) {
+      const inTw = node[0] >= 21.5 && node[0] <= 26.5 && node[1] >= 118.0 && node[1] <= 122.5;
+      if (inTw && !gpsTw) gpsTw = [node[0], node[1]];
+      else if (!gpsAny) gpsAny = [node[0], node[1]];
+    } else if (
+      node.length === 4 &&
+      isPlausibleLatLng(node[0], node[1]) &&
+      isPlausibleLatLng(node[2], node[3]) &&
+      Math.abs(node[2] - node[0]) <= 2 &&
+      Math.abs(node[3] - node[1]) <= 2
+    ) {
+      const midLat = (node[0] + node[2]) / 2;
+      const midLng = (node[1] + node[3]) / 2;
+      const inTw = midLat >= 21.5 && midLat <= 26.5 && midLng >= 118.0 && midLng <= 122.5;
+      if (inTw && !gpsTw) gpsTw = [midLat, midLng];
+      else if (!gpsAny) gpsAny = [midLat, midLng];
+    }
+
+    for (let i = 0; i < node.length && nodes <= MAX_NODES; i++) {
+      walk(node[i], depth + 1);
+    }
+  };
+
+  walk(root, 0);
+  const chosenGps = gpsTw || gpsAny;
+  const chosenText = textMatch || cityMatch;
+  return {
+    gps: chosenGps,
+    textTileId: chosenText?.tileId ?? null,
+    textLabel: chosenText?.label || ''
+  };
+}
+
+function normalizeLh3Base(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const cleaned = rawUrl.replace(/\\\//g, '/').replace(/\\u003d/gi, '=').split('=')[0].replace(/\\+$/, '');
+  if (!/^https:\/\/lh3\.googleusercontent\.com\//i.test(cleaned)) return '';
+  if (/^https:\/\/lh3\.googleusercontent\.com\/(a|a-)\//i.test(cleaned)) return '';
+  return cleaned;
+}
+
+function extractAlbumItemsFromHtml(html) {
+  const blocks = extractAfDataBlocks(html);
+  const seen = new Set();
+  const items = [];
+  let structuredFound = false;
+  let fallbackTitle = '';
+
+  const albumBlock = blocks.find((b) => Array.isArray(b.data?.[1]) && b.data[1].some((el) => Array.isArray(el) && Array.isArray(el[1]) && typeof el[1][0] === 'string' && el[1][0].includes('lh3.googleusercontent.com/')));
+  if (albumBlock) {
+    structuredFound = true;
+    const rawMetaTitle = albumBlock.data?.[3]?.[1];
+    if (typeof rawMetaTitle === 'string' && rawMetaTitle.trim()) {
+      fallbackTitle = rawMetaTitle.trim().slice(0, 120);
+    }
+    for (const entry of albumBlock.data[1]) {
+      if (!Array.isArray(entry) || !Array.isArray(entry[1])) continue;
+      const base = normalizeLh3Base(entry[1][0]);
+      if (!base || seen.has(base)) continue;
+      seen.add(base);
+      const photoId = typeof entry[0] === 'string' && /^[A-Za-z0-9_-]{12,120}$/.test(entry[0]) ? entry[0] : '';
+      const rawTs = typeof entry[2] === 'number' && entry[2] > 946684800000 ? entry[2] : null;
+      const loc = extractLocationFromNode(entry);
+      items.push({
+        photoId,
+        baseUrl: base,
+        takenDate: rawTs ? formatTaipeiDateSlash(rawTs) : '',
+        gps: loc.gps,
+        textTileId: loc.textTileId,
+        textLabel: loc.textLabel
+      });
+      if (items.length >= ALBUM_MAX_PHOTOS) break;
+    }
+  }
+
+  return { structuredFound, fallbackTitle, items };
 }
 
 async function readBodyCapped(resp, maxBytes) {
@@ -764,6 +1231,160 @@ async function readBodyCapped(resp, maxBytes) {
     reader.releaseLock();
   }
   return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+}
+
+async function readBytesCapped(resp, maxBytes) {
+  if (!resp.body || typeof resp.body.getReader !== 'function') {
+    if (typeof resp.arrayBuffer === 'function') {
+      const ab = await resp.arrayBuffer();
+      const b = Buffer.from(ab);
+      return b.length > maxBytes ? b.subarray(0, maxBytes) : b;
+    }
+    return Buffer.alloc(0);
+  }
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      const remain = maxBytes - total;
+      if (chunk.length >= remain) {
+        chunks.push(chunk.subarray(0, remain));
+        total += remain;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(chunk);
+      total += chunk.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks);
+}
+
+function isAllowedGoogleImageHost(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return false;
+    return /\.(googleusercontent|ggpht)\.com$/i.test(u.hostname);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function probePhotoExifFromUrl(baseUrl, fetchFn, deadlineMs) {
+  if (!/^https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,}$/.test(baseUrl)) {
+    return { ok: false, lat: null, lng: null, takenDate: '' };
+  }
+  let currentUrl = `${baseUrl}=d`;
+  let resp = null;
+  for (let hop = 0; hop <= 2; hop++) {
+    const remain = deadlineMs - Date.now();
+    if (remain <= 150) return { ok: false, lat: null, lng: null, takenDate: '' };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.min(ALBUM_EXIF_TIMEOUT_MS, remain));
+    try {
+      resp = await fetchFn(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        credentials: 'omit',
+        headers: {
+          Range: `bytes=0-${ALBUM_EXIF_MAX_BYTES - 1}`,
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+        },
+        signal: ctrl.signal
+      });
+    } catch (_) {
+      return { ok: false, lat: null, lng: null, takenDate: '' };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (resp && resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers?.get?.('location');
+      if (!loc || hop >= 2) return { ok: false, lat: null, lng: null, takenDate: '' };
+      let resolved;
+      try {
+        resolved = new URL(loc, currentUrl).toString();
+      } catch (_) {
+        return { ok: false, lat: null, lng: null, takenDate: '' };
+      }
+      if (!isAllowedGoogleImageHost(resolved)) return { ok: false, lat: null, lng: null, takenDate: '' };
+      currentUrl = resolved;
+      continue;
+    }
+    break;
+  }
+
+  if (!resp || !resp.ok) return { ok: false, lat: null, lng: null, takenDate: '' };
+  try {
+    const buf = await readBytesCapped(resp, ALBUM_EXIF_MAX_BYTES);
+    const parsed = parseExifFromBuffer(buf);
+    return { ok: buf.length >= 16, ...parsed };
+  } catch (_) {
+    return { ok: false, lat: null, lng: null, takenDate: '' };
+  }
+}
+
+async function probePhotoPageLocation(shareOrigin, baseSharePath, searchQuery, photoId, fetchFn, deadlineMs) {
+  if (!photoId || !/^[A-Za-z0-9_-]{12,120}$/.test(photoId)) return null;
+  const remain = deadlineMs - Date.now();
+  if (remain <= 200) return null;
+  let targetUrl;
+  try {
+    targetUrl = validateGooglePhotosAlbumUrl(`${shareOrigin}${baseSharePath}/photo/${photoId}${searchQuery || ''}`);
+  } catch (_) {
+    return null;
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.min(2000, remain));
+  try {
+    const resp = await fetchFn(targetUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      credentials: 'omit',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+      },
+      signal: ctrl.signal
+    });
+    if (!resp || !resp.ok) return null;
+    const html = await readBodyCapped(resp, ALBUM_PHOTO_PAGE_MAX_BYTES);
+    const blocks = extractAfDataBlocks(html);
+    let found = { gps: null, textTileId: null, textLabel: '' };
+    for (const blk of blocks) {
+      const loc = extractLocationFromNode(blk.data);
+      if (loc.gps) {
+        found = loc;
+        break;
+      }
+      if (!found.textTileId && loc.textTileId) {
+        found = loc;
+      }
+    }
+    return found.gps || found.textTileId ? found : null;
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runPool(items, concurrency, worker) {
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const i = cursor++;
+      await worker(items[i], i);
+    }
+  });
+  await Promise.all(runners);
 }
 
 async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch) {
@@ -831,29 +1452,44 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
     || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)
     || html.match(/<title>([^<]+)<\/title>/i);
   const rawTitle = ogMatch ? decodeHtmlEntities(ogMatch[1]) : '';
-  const albumTitle = rawTitle.replace(/\s*[-–—]\s*(Google Photos|Google 相簿)\s*$/i, '').trim().slice(0, 120);
+  let albumTitle = rawTitle.replace(/\s*[-–—]\s*(Google Photos|Google 相簿)\s*$/i, '').trim().slice(0, 120);
 
-  const normalizedHtml = html.replace(/\\\//g, '/');
-  const seen = new Set();
-  const baseUrls = [];
-  const collect = (re) => {
-    let m;
-    while ((m = re.exec(normalizedHtml)) !== null) {
-      const candidate = m[0].split('=')[0].replace(/\\u003d/gi, '').replace(/\\+$/, '');
-      if (/^https:\/\/lh3\.googleusercontent\.com\/(a|a-)\//i.test(candidate)) continue;
-      if (seen.has(candidate)) continue;
-      seen.add(candidate);
-      baseUrls.push(candidate);
-      if (baseUrls.length >= ALBUM_MAX_PHOTOS) break;
-    }
-  };
-
-  collect(/https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,}/g);
-  if (baseUrls.length === 0) {
-    collect(/https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_-]{48,}/g);
+  // Tier 1: structured AF_initDataCallback ds:1 parsing
+  const structured = extractAlbumItemsFromHtml(html);
+  if ((!albumTitle || /^(Google Photos|Google 相簿)$/i.test(albumTitle)) && structured.fallbackTitle) {
+    albumTitle = structured.fallbackTitle;
   }
 
-  if (baseUrls.length === 0) {
+  let items = structured.items;
+  if (items.length === 0) {
+    // Fallback regex URL collector for minimal/non-standard HTML
+    const normalizedHtml = html.replace(/\\\//g, '/');
+    const seen = new Set();
+    const collect = (re) => {
+      let m;
+      while ((m = re.exec(normalizedHtml)) !== null) {
+        const candidate = m[0].split('=')[0].replace(/\\u003d/gi, '').replace(/\\+$/, '');
+        if (/^https:\/\/lh3\.googleusercontent\.com\/(a|a-)\//i.test(candidate)) continue;
+        if (seen.has(candidate)) continue;
+        seen.add(candidate);
+        items.push({
+          photoId: '',
+          baseUrl: candidate,
+          takenDate: '',
+          gps: null,
+          textTileId: null,
+          textLabel: ''
+        });
+        if (items.length >= ALBUM_MAX_PHOTOS) break;
+      }
+    };
+    collect(/https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,}/g);
+    if (items.length === 0) {
+      collect(/https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_-]{48,}/g);
+    }
+  }
+
+  if (items.length === 0) {
     throw makeHttpError(
       422,
       '無法從此連結讀取到公開分享照片，請確認 Google 相簿已開啟「連結分享」，或改用下方手動貼上照片網址清單。',
@@ -861,15 +1497,152 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
     );
   }
 
-  const photos = baseUrls.map((base, idx) => ({
-    id: `gp_${idx + 1}`,
-    thumbUrl: `${base}=w400-no`,
-    photoUrl: `${base}=w1200-no`
-  }));
+  const albumTitleMatch = suggestTileIdFromText(albumTitle);
+
+  // Tier 2: bounded EXIF Range probe on original image (=d) with adaptive short-circuit
+  const exifTargets = items
+    .map((it, idx) => ({ it, idx }))
+    .filter(({ it }) => !it.gps && /^https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,}$/.test(it.baseUrl))
+    .slice(0, ALBUM_EXIF_PROBE_LIMIT);
+
+  let anyGpsFound = items.some((it) => Boolean(it.gps));
+  if (exifTargets.length > 0) {
+    const exifDeadline = Date.now() + ALBUM_EXIF_BUDGET_MS;
+    const probeOne = async ({ it }) => {
+      const exif = await probePhotoExifFromUrl(it.baseUrl, fetchFn, exifDeadline);
+      if (exif.takenDate && !it.takenDate) it.takenDate = exif.takenDate;
+      if (exif.lat !== null && exif.lng !== null) {
+        it.exifGps = [exif.lat, exif.lng];
+        anyGpsFound = true;
+      }
+      return exif;
+    };
+
+    const head = exifTargets.slice(0, 4);
+    const headResults = await Promise.all(head.map(probeOne));
+    const allHeadValidWithoutGps =
+      headResults.length > 0 &&
+      headResults.every((r) => r.ok && r.lat === null && r.lng === null);
+
+    if (!allHeadValidWithoutGps && exifTargets.length > head.length && Date.now() < exifDeadline) {
+      await runPool(exifTargets.slice(head.length), ALBUM_EXIF_CONCURRENCY, probeOne);
+    }
+  }
+
+  // Tier 3: single-photo page fallback ONLY when Tier 1+2 got zero GPS & valid share path exists
+  if (!anyGpsFound) {
+    try {
+      const finalParsed = new URL(currentUrl);
+      const shareMatch = finalParsed.pathname.match(/^(\/(?:u\/\d+\/)?share\/[^/]+)/);
+      const photoCandidates = items
+        .filter((it) => it.photoId && !it.gps && !it.exifGps)
+        .slice(0, ALBUM_PHOTO_PAGE_LIMIT);
+      if (finalParsed.hostname.toLowerCase() === 'photos.google.com' && shareMatch && photoCandidates.length > 0) {
+        const pageDeadline = Date.now() + ALBUM_PHOTO_PAGE_BUDGET_MS;
+        const first = photoCandidates[0];
+        const firstLoc = await probePhotoPageLocation(
+          finalParsed.origin,
+          shareMatch[1],
+          finalParsed.search,
+          first.photoId,
+          fetchFn,
+          pageDeadline
+        );
+        if (firstLoc) {
+          if (firstLoc.gps) first.pageGps = firstLoc.gps;
+          if (!first.textTileId && firstLoc.textTileId) {
+            first.textTileId = firstLoc.textTileId;
+            first.textLabel = firstLoc.textLabel;
+          }
+          if (photoCandidates.length > 1 && Date.now() < pageDeadline) {
+            await runPool(photoCandidates.slice(1), ALBUM_PHOTO_PAGE_CONCURRENCY, async (it) => {
+              const loc = await probePhotoPageLocation(
+                finalParsed.origin,
+                shareMatch[1],
+                finalParsed.search,
+                it.photoId,
+                fetchFn,
+                pageDeadline
+              );
+              if (!loc) return;
+              if (loc.gps) it.pageGps = loc.gps;
+              if (!it.textTileId && loc.textTileId) {
+                it.textTileId = loc.textTileId;
+                it.textLabel = loc.textLabel;
+              }
+            });
+          }
+        }
+      }
+    } catch (_) {
+      // ignore invalid URL edge cases
+    }
+  }
+
+  let located = 0;
+  let gpsCount = 0;
+  let datedCount = 0;
+
+  const photos = items.map((it, idx) => {
+    let suggestedTileId = null;
+    let locationSource = 'none';
+    let locationLabel = '';
+    let distanceKm = null;
+
+    const rawGps = it.exifGps || it.gps || it.pageGps || null;
+    const gpsKind = it.exifGps ? 'exif_gps' : it.gps ? 'album_gps' : 'photo_page_gps';
+    if (rawGps) {
+      const nearest = findNearestLandmarkByGps(rawGps[0], rawGps[1]);
+      if (nearest && nearest.inTaiwan && Number.isInteger(nearest.tileId)) {
+        suggestedTileId = nearest.tileId;
+        locationSource = gpsKind;
+        distanceKm = nearest.distanceKm;
+        locationLabel = INITIAL_BOARD_TILES[nearest.tileId]?.shortName || '';
+        located += 1;
+        gpsCount += 1;
+      } else if (nearest && !nearest.inTaiwan) {
+        locationSource = 'overseas_gps';
+        locationLabel = `${nearest.lat}, ${nearest.lng}`;
+      }
+    }
+
+    if (locationSource === 'none') {
+      if (Number.isInteger(it.textTileId)) {
+        suggestedTileId = it.textTileId;
+        locationSource = 'text_match';
+        locationLabel = it.textLabel || INITIAL_BOARD_TILES[it.textTileId]?.shortName || '';
+        located += 1;
+      } else if (albumTitleMatch && Number.isInteger(albumTitleMatch.tileId)) {
+        suggestedTileId = albumTitleMatch.tileId;
+        locationSource = 'album_title';
+        locationLabel = albumTitleMatch.matchedKeyword || INITIAL_BOARD_TILES[albumTitleMatch.tileId]?.shortName || '';
+        located += 1;
+      }
+    }
+
+    if (it.takenDate) datedCount += 1;
+
+    return {
+      id: `gp_${idx + 1}`,
+      thumbUrl: `${it.baseUrl}=w400-no`,
+      photoUrl: `${it.baseUrl}=w1200-no`,
+      takenDate: it.takenDate || '',
+      suggestedTileId,
+      locationSource,
+      locationLabel,
+      distanceKm
+    };
+  });
 
   return {
     albumTitle,
-    suggestedTileId: suggestTileIdFromText(albumTitle),
+    suggestedTileId: albumTitleMatch?.tileId ?? null,
+    locationStats: {
+      total: photos.length,
+      located,
+      gpsCount,
+      datedCount
+    },
     photos
   };
 }
@@ -915,7 +1688,7 @@ export function createApp({
   const actionIpLimiter = createBoundedLimiter({ max: 120, windowMs: 60 * 1000, maxKeys: 500 });
   const actionUidLimiter = createBoundedLimiter({ max: 90, windowMs: 60 * 1000, maxKeys: 200 });
   const albumParseLimiter = createBoundedLimiter({ max: 12, windowMs: 5 * 60 * 1000, maxKeys: 100 });
-  const albumParseIpLimiter = createBoundedLimiter({ max: 15, windowMs: 5 * 60 * 1000, maxKeys: 300 });
+  const albumParseIpLimiter = createBoundedLimiter({ max: 20, windowMs: 5 * 60 * 1000, maxKeys: 300 });
   const albumParseGlobalLimiter = createBoundedLimiter({ max: 60, windowMs: 5 * 60 * 1000, maxKeys: 1 });
 
   function applyPublicAlbumCors(req, res) {
