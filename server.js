@@ -19,8 +19,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { GoogleGenAI } from '@google/genai';
 import { GameState } from './js/engine/gameState.js';
 import { INITIAL_BOARD_TILES } from './js/data/boardData.js';
+import { LANDMARK_COORDS, findNearestLandmarkByGps } from './js/data/landmarkCoords.js';
 import { GRAND_BUILDINGS_CONFIG } from './js/data/playersConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -609,38 +611,6 @@ const ALBUM_PHOTO_PAGE_LIMIT = 12;
 const ALBUM_PHOTO_PAGE_CONCURRENCY = 4;
 const ALBUM_PHOTO_PAGE_BUDGET_MS = 3500;
 
-const LANDMARK_COORDS = {
-  1: [25.0355, 121.5197],
-  2: [25.0339, 121.5645],
-  3: [25.1282, 121.7436],
-  4: [25.1099, 121.8452],
-  6: [24.8268, 121.7717],
-  7: [24.6766, 121.7695],
-  8: [24.5967, 121.8511],
-  9: [24.1932, 121.6736],
-  10: [24.1585, 121.6213],
-  11: [24.0277, 121.6291],
-  13: [23.0977, 121.2139],
-  14: [22.9125, 121.1213],
-  15: [23.1248, 121.4106],
-  17: [22.5070, 120.9616],
-  18: [22.0041, 120.7440],
-  19: [21.9449, 120.7995],
-  20: [21.9022, 120.8520],
-  22: [22.6199, 120.2816],
-  23: [22.6805, 120.2929],
-  24: [23.0016, 120.1606],
-  25: [22.9975, 120.2025],
-  26: [23.0108, 120.1997],
-  27: [23.5105, 120.8065],
-  29: [23.8588, 120.9160],
-  30: [24.1449, 120.6844],
-  31: [24.1788, 120.6467],
-  33: [24.8045, 120.9657],
-  34: [24.8837, 121.2877],
-  35: [25.1704, 121.4394]
-};
-
 const TILE_KEYWORD_MATCHERS = [
   [2, ['台北101', '臺北101', '101大樓', 'taipei 101', '信義區', '信義', '象山', '松菸', '松山文創']],
   [1, ['中正紀念堂', '中正堂', '兩廳院', '自由廣場', '西門町', '大稻埕', '華山', '公館', '永康街', '中正區']],
@@ -779,51 +749,6 @@ function validateGooglePhotosAlbumUrl(raw) {
     return parsed.toString();
   }
   throw makeHttpError(400, '僅支援 photos.app.goo.gl 或 photos.google.com 分享連結。', 'bad_album_url');
-}
-
-function round4(n) {
-  return Math.round(n * 10000) / 10000;
-}
-
-function haversineKm(lat1, lng1, lat2, lng2) {
-  const toRad = (d) => (d * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function findNearestLandmarkByGps(lat, lng) {
-  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return null;
-  }
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return null;
-
-  const inTaiwan = lat >= 21.5 && lat <= 26.5 && lng >= 118.0 && lng <= 122.5;
-  if (!inTaiwan) {
-    return { inTaiwan: false, tileId: null, distanceKm: null, lat: round4(lat), lng: round4(lng) };
-  }
-
-  let bestId = null;
-  let bestKm = Infinity;
-  for (const [idStr, [tLat, tLng]] of Object.entries(LANDMARK_COORDS)) {
-    const d = haversineKm(lat, lng, tLat, tLng);
-    if (d < bestKm) {
-      bestKm = d;
-      bestId = Number(idStr);
-    }
-  }
-  return {
-    inTaiwan: true,
-    tileId: bestId,
-    distanceKm: Math.round(bestKm * 10) / 10,
-    lat: round4(lat),
-    lng: round4(lng)
-  };
 }
 
 function suggestTileIdFromText(text) {
@@ -1194,6 +1119,7 @@ function extractAlbumItemsFromHtml(html) {
         photoId,
         baseUrl: base,
         takenDate: rawTs ? formatTaipeiDateSlash(rawTs) : '',
+        takenAtMs: rawTs || null,
         gps: loc.gps,
         textTileId: loc.textTileId,
         textLabel: loc.textLabel
@@ -1476,6 +1402,7 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
           photoId: '',
           baseUrl: candidate,
           takenDate: '',
+          takenAtMs: null,
           gps: null,
           textTileId: null,
           textLabel: ''
@@ -1627,6 +1554,7 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
       thumbUrl: `${it.baseUrl}=w400-no`,
       photoUrl: `${it.baseUrl}=w1200-no`,
       takenDate: it.takenDate || '',
+      takenAtMs: it.takenAtMs || null,
       suggestedTileId,
       locationSource,
       locationLabel,
@@ -1647,10 +1575,268 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
   };
 }
 
+const AI_PHOTO_URL_RE = /^https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,}(=[A-Za-z0-9_-]{1,40})?$/;
+const AI_IMAGE_MAX_BYTES = 1_200_000;
+const AI_IMAGE_TIMEOUT_MS = 6000;
+const AI_BASE64_MAX_CHARS = 460_000;
+const AI_ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const AI_ALLOWED_ANGLES = new Set(['clothes', 'food', 'scene', 'date', 'other']);
+const AI_ALLOWED_CONF = new Set(['high', 'medium', 'low', 'none']);
+
+const AI_PHOTO_QUIZ_SCHEMA = {
+  type: 'object',
+  properties: {
+    suggestedTileId: { type: ['integer', 'null'] },
+    locationConfidence: { type: 'string', enum: ['high', 'medium', 'low', 'none'] },
+    locationReason: { type: 'string' },
+    sceneSummary: { type: 'string' },
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          angle: { type: 'string', enum: ['clothes', 'food', 'scene', 'date', 'other'] },
+          q: { type: 'string' },
+          options: {
+            type: 'array',
+            items: { type: 'string' }
+          },
+          fact: { type: 'string' }
+        },
+        required: ['angle', 'q', 'options', 'fact']
+      }
+    }
+  },
+  required: ['suggestedTileId', 'locationConfidence', 'locationReason', 'sceneSummary', 'questions']
+};
+
+function buildAiSystemInstruction() {
+  const landmarkLines = INITIAL_BOARD_TILES
+    .filter((t) => t.type === 'land')
+    .map((t) => `#${t.id} ${t.name}（${t.region}）`)
+    .join('\n');
+
+  return [
+    '你是「台灣地圖大富翁」雙人旅遊回憶題庫助理，請只根據照片裡真正看得到的畫面內容作答，並輸出繁體中文 JSON。',
+    '',
+    '可對應的 29 個台灣棋盤景點清單（格式：#id 名稱（區域））：',
+    landmarkLines,
+    '',
+    '嚴格規則：',
+    '1. 地點判斷：只有在畫面出現明確地標、招牌、建築特徵或與提示一致的證據時，才填入 suggestedTileId（必須是上述 29 個景點之一的整數 id）。',
+    '2. 若是室內、自拍特寫、單純餐點、夜景糊掉、無法辨認或疑似海外，請務必填 suggestedTileId: null、locationConfidence: "none"（或確實不確定填 "low"），絕對不可以隨便猜測或預設填 #1 中正紀念堂！',
+    '3. 若已知景點（來自 GPS 或使用者已指定）（knownTileId）有提供，請以該景點為準並將其作為背景資訊，不要推翻它。',
+    '4. 題目設計：產生 2 題不同面向（angle 例如 clothes / food / scene / date / other）的可愛回憶選擇題，問題必須是畫面裡「肉眼明確看得到」的事實（例如衣服顏色、飲料/食物、建築特色、天氣、擺設，或有提供拍攝日期時出月份/季節），絕不可臆測看不見的細節。',
+    '5. 每題提供 3 到 4 個簡短且不重複的選項，options[0] 一定是唯一正確答案，其他選項要合理但明顯不同。',
+    '6. fact 請寫 15 到 50 字的溫馨簡短回憶小記，只能描述看得到的畫面與提供的日期，不可亂編故事。',
+    '7. 若有提供 avoidQuestions，請避開重複的提問角度或句型。',
+    '8. locationReason 請在 30 字內說明判斷地點的視覺依據（或說明為何無法判斷）。sceneSummary 請在 30 字內摘要照片畫面。'
+  ].join('\n');
+}
+
+async function fetchGooglePhotoBytesForAi(photoUrl, fetchFn) {
+  if (typeof photoUrl !== 'string' || !AI_PHOTO_URL_RE.test(photoUrl)) {
+    throw makeHttpError(400, '不支援的照片網址格式，僅接受 Google 相簿 lh3.googleusercontent.com/pw/ 網址。', 'bad_photo_url');
+  }
+  const base = photoUrl.split('=')[0];
+  let currentUrl = `${base}=w768-no`;
+  let resp = null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_IMAGE_TIMEOUT_MS);
+  try {
+    for (let hop = 0; hop <= 2; hop++) {
+      if (!isAllowedGoogleImageHost(currentUrl)) {
+        throw makeHttpError(400, '照片轉址網域不合法。', 'bad_photo_url');
+      }
+      resp = await fetchFn(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; TaiwanRich4Bot/1.0)',
+          Accept: 'image/jpeg,image/png,image/webp,image/*;q=0.8'
+        }
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers?.get?.('location') || '';
+        if (!loc || hop === 2) {
+          throw makeHttpError(422, '無法下載照片進行 AI 分析。', 'photo_fetch_failed');
+        }
+        currentUrl = new URL(loc, currentUrl).toString();
+        continue;
+      }
+      break;
+    }
+    if (!resp || !resp.ok) {
+      throw makeHttpError(422, '無法讀取該照片（可能已失效或權限改變）。', 'photo_fetch_failed');
+    }
+    const rawMime = (resp.headers?.get?.('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+    const mimeType = AI_ALLOWED_MIMES.has(rawMime) ? rawMime : 'image/jpeg';
+    const bytes = await readBytesCapped(resp, AI_IMAGE_MAX_BYTES + 1);
+    if (bytes.length === 0) {
+      throw makeHttpError(422, '照片內容為空，無法分析。', 'photo_empty');
+    }
+    if (bytes.length > AI_IMAGE_MAX_BYTES) {
+      throw makeHttpError(413, '照片檔案過大，請改用較小尺寸。', 'image_too_large');
+    }
+    return { imageBase64: bytes.toString('base64'), mimeType };
+  } catch (err) {
+    if (err?.status) throw err;
+    throw makeHttpError(502, '下載照片逾時或網路失敗。', 'photo_fetch_failed');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function sanitizeAiQuestion(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const q = sanitizeText(raw.q || '', 120);
+  if (!q) return null;
+  const rawOpts = Array.isArray(raw.options) ? raw.options : [];
+  const options = [];
+  const seen = new Set();
+  for (const o of rawOpts) {
+    const clean = sanitizeText(String(o || ''), 60);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    options.push(clean);
+    if (options.length >= 4) break;
+  }
+  if (options.length < 3) return null;
+  const angle = AI_ALLOWED_ANGLES.has(raw.angle) ? raw.angle : 'other';
+  const fact = sanitizeText(raw.fact || '', 120);
+  return { angle, q, options, answer: 0, fact };
+}
+
+function extractGeminiJsonText(interaction) {
+  if (!interaction) return '';
+  if (typeof interaction.output_text === 'string' && interaction.output_text.trim()) {
+    return interaction.output_text.trim();
+  }
+  if (Array.isArray(interaction.steps)) {
+    const texts = [];
+    for (let i = interaction.steps.length - 1; i >= 0; i--) {
+      const step = interaction.steps[i];
+      if (!step) continue;
+      if (step.type !== 'model_output') {
+        if (texts.length > 0) break;
+        continue;
+      }
+      const contents = Array.isArray(step.content) ? step.content : [];
+      for (let j = contents.length - 1; j >= 0; j--) {
+        const part = contents[j];
+        if (part?.type === 'text' && typeof part.text === 'string' && part.text.trim()) {
+          texts.push(part.text.trim());
+        }
+      }
+      if (texts.length > 0) break;
+    }
+    if (texts.length > 0) {
+      return texts.reverse().join('');
+    }
+  }
+  return '';
+}
+
+async function analyzePhotoWithGemini({
+  apiKey,
+  imageBase64,
+  mimeType,
+  takenDate = '',
+  knownTileId = null,
+  knownLocationHint = '',
+  avoidQuestions = []
+}) {
+  const ai = new GoogleGenAI({ apiKey });
+  const hints = [];
+  if (takenDate) hints.push(`拍攝日期：${takenDate}`);
+  if (Number.isInteger(knownTileId) && INITIAL_BOARD_TILES[knownTileId]?.type === 'land') {
+    const t = INITIAL_BOARD_TILES[knownTileId];
+    hints.push(`已知景點（來自 GPS 或使用者已指定）：#${t.id} ${t.name}（${t.region}）`);
+  }
+  if (knownLocationHint) hints.push(`補充線索：${sanitizeText(knownLocationHint, 80)}`);
+  if (Array.isArray(avoidQuestions) && avoidQuestions.length > 0) {
+    const cleaned = avoidQuestions.map((s) => sanitizeText(String(s || ''), 80)).filter(Boolean).slice(0, 6);
+    if (cleaned.length > 0) hints.push(`請避開重複題目：${cleaned.join('；')}`);
+  }
+  const promptText = [
+    '請觀察這張旅遊照片，辨識是否為台灣棋盤景點，並產生 2 題不同面向的繁體中文回憶選擇題。',
+    hints.length > 0 ? hints.join('\n') : '（無額外日期或 GPS 提示，請純粹依據畫面內容判斷）'
+  ].join('\n');
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    store: false,
+    system_instruction: buildAiSystemInstruction(),
+    input: [
+      { type: 'image', mime_type: mimeType, data: imageBase64 },
+      { type: 'text', text: promptText }
+    ],
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: AI_PHOTO_QUIZ_SCHEMA
+    }
+  });
+
+  const text = extractGeminiJsonText(interaction);
+  if (!text) {
+    throw makeHttpError(502, 'AI 未回傳有效結果，請稍後再試。', 'ai_empty_response');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (_) {
+    throw makeHttpError(502, 'AI 回傳格式無法解析，請重試一次。', 'ai_bad_json');
+  }
+  return parsed;
+}
+
+function normalizeAiPhotoResult(id, raw, knownTileId = null) {
+  const validKnown = Number.isInteger(knownTileId) && INITIAL_BOARD_TILES[knownTileId]?.type === 'land'
+    ? knownTileId
+    : null;
+  let rawConf = typeof raw?.locationConfidence === 'string' ? raw.locationConfidence.toLowerCase() : 'none';
+  if (!AI_ALLOWED_CONF.has(rawConf)) rawConf = 'none';
+
+  const rawTile = raw?.suggestedTileId;
+  const candidateTile = Number.isInteger(rawTile)
+    ? rawTile
+    : (typeof rawTile === 'string' && /^\d+$/.test(rawTile.trim()) ? Number(rawTile.trim()) : null);
+  const validAiTile =
+    candidateTile !== null &&
+    rawConf !== 'low' &&
+    rawConf !== 'none' &&
+    INITIAL_BOARD_TILES[candidateTile]?.type === 'land'
+      ? candidateTile
+      : null;
+
+  const suggestedTileId = validKnown !== null ? validKnown : validAiTile;
+  const locationConfidence = validKnown !== null ? 'high' : (validAiTile !== null ? rawConf : 'none');
+  const locationReason = sanitizeText(raw?.locationReason || '', 80);
+  const sceneSummary = sanitizeText(raw?.sceneSummary || '', 80);
+  const questions = (Array.isArray(raw?.questions) ? raw.questions : [])
+    .map(sanitizeAiQuestion)
+    .filter(Boolean)
+    .slice(0, 3);
+
+  return {
+    id,
+    ok: true,
+    suggestedTileId,
+    locationConfidence,
+    locationReason,
+    sceneSummary,
+    questions
+  };
+}
+
 export function createApp({
   db,
   adminAuth,
   ownerEmail = process.env.LIAO_OWNER_EMAIL || '',
+  geminiApiKey = process.env.GEMINI_API_KEY || '',
+  aiAnalyzePhotoFn = null,
   nowFn = () => new Date(),
   randomDieFn = () => crypto.randomInt(1, 7),
   randomIntFn = (max) => crypto.randomInt(0, max),
@@ -1670,8 +1856,19 @@ export function createApp({
     );
     next();
   });
-  app.use(express.json({ limit: '64kb' }));
+  const defaultJsonParser = express.json({ limit: '64kb' });
+  const aiJsonParser = express.json({ limit: '2mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/online/photos/ai-analyze') {
+      return aiJsonParser(req, res, next);
+    }
+    return defaultJsonParser(req, res, next);
+  });
   app.use((err, _req, res, next) => {
+    if (err && err.type === 'entity.too.large') {
+      res.status(413).json({ ok: false, error: '上傳內容過大，請縮小圖片或減少單批張數。', code: 'payload_too_large' });
+      return;
+    }
     if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) {
       res.status(400).json({ ok: false, error: '無效的 JSON 請求內容。', code: 'bad_json' });
       return;
@@ -1680,6 +1877,7 @@ export function createApp({
   });
 
   const configuredOwnerEmail = typeof ownerEmail === 'string' ? ownerEmail.trim().toLowerCase() : '';
+  const configuredGeminiKey = typeof geminiApiKey === 'string' ? geminiApiKey.trim() : '';
   const matchRef = db.collection(COL_MATCHES).doc(MATCH_ID);
   const privateRef = db.collection(COL_PRIVATE).doc(MATCH_ID);
   const secretsRef = db.collection(COL_SECRETS).doc(MATCH_ID);
@@ -1690,6 +1888,8 @@ export function createApp({
   const albumParseLimiter = createBoundedLimiter({ max: 12, windowMs: 5 * 60 * 1000, maxKeys: 100 });
   const albumParseIpLimiter = createBoundedLimiter({ max: 20, windowMs: 5 * 60 * 1000, maxKeys: 300 });
   const albumParseGlobalLimiter = createBoundedLimiter({ max: 60, windowMs: 5 * 60 * 1000, maxKeys: 1 });
+  const aiAnalyzeIpLimiter = createBoundedLimiter({ max: 30, windowMs: 5 * 60 * 1000, maxKeys: 300 });
+  const aiAnalyzeGlobalLimiter = createBoundedLimiter({ max: 120, windowMs: 5 * 60 * 1000, maxKeys: 1 });
 
   function applyPublicAlbumCors(req, res) {
     const origin = req.headers.origin;
@@ -1697,7 +1897,7 @@ export function createApp({
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Gemini-Api-Key');
       res.setHeader('Access-Control-Max-Age', '600');
     }
   }
@@ -1771,7 +1971,11 @@ export function createApp({
   }
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, taipeiDate: getTaipeiDateKey(nowFn()) });
+    res.json({
+      ok: true,
+      taipeiDate: getTaipeiDateKey(nowFn()),
+      aiConfigured: Boolean(configuredGeminiKey)
+    });
   });
 
   app.get('/api/online/state', stateLimiter.middleware, async (req, res) => {
@@ -1952,6 +2156,139 @@ export function createApp({
       }
       const parsed = await fetchAndParseGooglePhotosAlbum(req.body.albumUrl, fetchFn);
       res.json({ ok: true, ...parsed });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.options('/api/online/photos/ai-analyze', (req, res) => {
+    applyPublicAlbumCors(req, res);
+    res.status(204).end();
+  });
+
+  app.post('/api/online/photos/ai-analyze', actionIpLimiter.middleware, async (req, res) => {
+    applyPublicAlbumCors(req, res);
+    try {
+      const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+      if (!aiAnalyzeGlobalLimiter.check('global') || !aiAnalyzeIpLimiter.check(clientIp)) {
+        throw makeHttpError(429, 'AI 分析請求過於頻繁，請稍後再試。', 'rate_limited');
+      }
+      await verifyOptionalAuth(req, { checkRevoked: true });
+
+      const headerKeyRaw = typeof req.headers['x-gemini-api-key'] === 'string'
+        ? req.headers['x-gemini-api-key'].trim()
+        : '';
+      if (headerKeyRaw && (headerKeyRaw.length < 15 || headerKeyRaw.length > 200 || !/^[\x21-\x7e]+$/.test(headerKeyRaw))) {
+        throw makeHttpError(400, 'Gemini API 金鑰格式不正確，請確認是否多貼了空白或換行。', 'ai_key_invalid');
+      }
+      const effectiveApiKey = configuredGeminiKey || headerKeyRaw;
+      if (!effectiveApiKey) {
+        throw makeHttpError(400, '請先填入 Gemini API 金鑰再使用 AI 看圖分析。', 'ai_key_required');
+      }
+
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        throw makeHttpError(400, '無效的請求格式。', 'bad_body');
+      }
+      const items = req.body.items;
+      if (!Array.isArray(items) || items.length < 1 || items.length > 4) {
+        throw makeHttpError(400, '單批 AI 分析需包含 1 到 4 張照片。', 'bad_items');
+      }
+
+      const prepared = [];
+      for (const item of items) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          throw makeHttpError(400, '照片項目格式錯誤。', 'bad_item');
+        }
+        const id = typeof item.id === 'string' ? item.id.trim().slice(0, 80) : '';
+        if (!id) {
+          throw makeHttpError(400, '照片項目缺少 id。', 'bad_item_id');
+        }
+        const hasBase64 = typeof item.imageBase64 === 'string' && item.imageBase64.length > 0;
+        const hasUrl = typeof item.photoUrl === 'string' && item.photoUrl.trim().length > 0;
+        if (!hasBase64 && !hasUrl) {
+          throw makeHttpError(400, '每張照片需提供 photoUrl 或 imageBase64。', 'bad_photo_input');
+        }
+        if (hasUrl && !hasBase64 && !AI_PHOTO_URL_RE.test(item.photoUrl.trim())) {
+          throw makeHttpError(400, '不支援的照片網址格式，僅接受 Google 相簿 lh3.googleusercontent.com/pw/ 網址。', 'bad_photo_url');
+        }
+        if (hasBase64) {
+          const cleanB64 = item.imageBase64.replace(/\s+/g, '');
+          if (cleanB64.length > AI_BASE64_MAX_CHARS || !/^[A-Za-z0-9+/=]+$/.test(cleanB64)) {
+            throw makeHttpError(400, '上傳圖片資料格式不正確或超過大小上限。', 'bad_image_base64');
+          }
+          const mimeType = typeof item.mimeType === 'string' ? item.mimeType.trim().toLowerCase() : '';
+          if (!AI_ALLOWED_MIMES.has(mimeType)) {
+            throw makeHttpError(400, '僅支援 JPEG / PNG / WebP 圖片格式。', 'bad_mime_type');
+          }
+        }
+        const knownTileId =
+          Number.isInteger(item.knownTileId) && INITIAL_BOARD_TILES[item.knownTileId]?.type === 'land'
+            ? item.knownTileId
+            : null;
+        prepared.push({
+          id,
+          photoUrl: hasUrl ? item.photoUrl.trim() : '',
+          imageBase64: hasBase64 ? item.imageBase64.replace(/\s+/g, '') : '',
+          mimeType: hasBase64 ? item.mimeType.trim().toLowerCase() : 'image/jpeg',
+          takenDate: typeof item.takenDate === 'string' ? sanitizeText(item.takenDate, 20) : '',
+          knownTileId,
+          knownLocationHint: typeof item.knownLocationHint === 'string' ? sanitizeText(item.knownLocationHint, 80) : '',
+          avoidQuestions: Array.isArray(item.avoidQuestions) ? item.avoidQuestions.slice(0, 6) : []
+        });
+      }
+
+      const analyzer = aiAnalyzePhotoFn || analyzePhotoWithGemini;
+      const results = new Array(prepared.length);
+      let fatalErr = null;
+
+      await runPool(
+        prepared.map((entry, idx) => ({ entry, idx })),
+        2,
+        async ({ entry, idx }) => {
+          if (fatalErr) return;
+          try {
+            let imageBase64 = entry.imageBase64;
+            let mimeType = entry.mimeType;
+            if (!imageBase64) {
+              const fetched = await fetchGooglePhotoBytesForAi(entry.photoUrl, fetchFn);
+              imageBase64 = fetched.imageBase64;
+              mimeType = fetched.mimeType;
+            }
+            const raw = await analyzer({
+              apiKey: effectiveApiKey,
+              imageBase64,
+              mimeType,
+              takenDate: entry.takenDate,
+              knownTileId: entry.knownTileId,
+              knownLocationHint: entry.knownLocationHint,
+              avoidQuestions: entry.avoidQuestions
+            });
+            results[idx] = normalizeAiPhotoResult(entry.id, raw, entry.knownTileId);
+          } catch (err) {
+            const st = Number(err?.status || err?.statusCode || 0);
+            const msg = String(err?.message || '');
+            if (st === 401 || st === 403 || /api[_\s]?key.*invalid|permission[_\s]?denied|unauthenticated/i.test(msg)) {
+              fatalErr = makeHttpError(401, 'Gemini API 金鑰無效或未啟用權限，請重新確認金鑰。', 'ai_key_invalid');
+              return;
+            }
+            if (st === 429 || /resource[_\s]?exhausted|quota|rate[_\s]?limit/i.test(msg)) {
+              fatalErr = makeHttpError(429, 'Gemini API 額度暫時用盡或請求過快，請稍後再試。', 'ai_rate_limited');
+              return;
+            }
+            results[idx] = {
+              id: entry.id,
+              ok: false,
+              error: err?.status ? err.message : '單張照片 AI 分析失敗，請重試。',
+              code: err?.code || 'ai_item_failed'
+            };
+          }
+        }
+      );
+
+      if (fatalErr) {
+        throw fatalErr;
+      }
+      res.json({ ok: true, results });
     } catch (err) {
       handleError(res, err);
     }

@@ -16,6 +16,8 @@ DIST_HTML = REPO_DIR / "dist" / "taiwan-rich4-standalone.html"
 
 JS_ORDER = [
     "js/data/boardData.js",
+    "js/data/landmarkCoords.js",
+    "js/utils/photoExifMatcher.js",
     "js/data/playersConfig.js",
     "js/data/cardsData.js",
     "js/engine/audioFx.js",
@@ -43,7 +45,7 @@ def strip_esm(code: str) -> str:
     # Remove single-line and multi-line import statements
     code = re.sub(r"^\s*import\s+[\s\S]*?from\s+['\"][^'\"]+['\"];?\s*$", "", code, flags=re.M)
     # Remove export keywords before declarations
-    code = re.sub(r"^\s*export\s+(?=(const|let|var|class|function)\b)", "", code, flags=re.M)
+    code = re.sub(r"^\s*export\s+(?=(async\s+function|const|let|var|class|function)\b)", "", code, flags=re.M)
     return code
 
 

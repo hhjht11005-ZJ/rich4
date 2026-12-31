@@ -2605,3 +2605,178 @@ select.form-inp.is-unset {
 .imp-tpl-btn:hover {
   background: #ffeab3;
 }
+
+.imp-tpl-btn.is-ai {
+  background: linear-gradient(180deg, #ede9fe 0%, #ddd6fe 100%);
+  border-color: #6b46c1;
+  color: #3b1d7a;
+}
+
+.imp-tpl-btn.is-ai:hover {
+  background: #d3c7fc;
+}
+
+.imp-ai-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid rgba(107, 70, 193, 0.45);
+  background: linear-gradient(180deg, #faf7ff 0%, #f1ebff 100%);
+  margin-bottom: 10px;
+}
+
+.imp-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.2px;
+  font-weight: 900;
+  color: #3b1d7a;
+  margin-bottom: 6px;
+}
+
+.imp-ai-link {
+  font-size: 11px;
+  font-weight: 800;
+  color: #5b21b6;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.imp-ai-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.imp-ai-row .form-inp {
+  flex: 1;
+  min-width: 150px;
+  margin-top: 0;
+  padding: 5px 8px;
+  font-size: 11.8px;
+}
+
+.imp-pillar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(107, 63, 29, 0.28);
+}
+
+.imp-pillar-controls .btn-sub {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+}
+
+.imp-pillar-controls .btn-wood-opt.is-active {
+  background: #ffe8a3;
+  border-color: #b7791f;
+  color: #3d210c;
+}
+
+.imp-ai-progress {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(107, 70, 193, 0.35);
+  font-size: 11.2px;
+  font-weight: 800;
+  color: #3b1d7a;
+  box-sizing: border-box;
+}
+
+.imp-date-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 10px;
+  border: 1.8px solid rgba(107, 63, 29, 0.32);
+  background: rgba(255, 252, 240, 0.65);
+}
+
+.imp-date-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(107, 63, 29, 0.25);
+}
+
+.imp-date-label {
+  font-size: 11.6px;
+  font-weight: 900;
+  color: var(--wood-dark);
+}
+
+.imp-date-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 190px;
+  justify-content: flex-end;
+}
+
+.imp-date-controls select.form-inp {
+  flex: 1;
+  min-width: 110px;
+  max-width: 185px;
+  margin-top: 0;
+  padding: 4px 6px;
+  font-size: 11.2px;
+}
+
+.imp-date-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.imp-pill.imp-loc-ai {
+  background: #ede9fe;
+  border-color: #6b46c1;
+  color: #3b1d7a;
+}
+
+.imp-ai-note {
+  font-size: 10.8px;
+  font-weight: 700;
+  color: #4c2a85;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.imp-span-2 {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 420px) {
+  .imp-ai-row .form-inp {
+    flex-basis: 100%;
+  }
+  .imp-date-controls {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+  .imp-date-controls select.form-inp {
+    max-width: none;
+  }
+  .imp-pillar-controls .btn-sub,
+  .imp-pillar-controls .btn-wood-opt {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+}
+

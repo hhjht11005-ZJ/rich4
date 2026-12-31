@@ -13,6 +13,7 @@ const REDUCED_MOTION_KEY = 'taiwan_rich4_reduced_motion_v1';
 const ONLINE_SEEN_KEY = 'taiwan_rich4_online_seen_v1';
 const GITHUB_PAGES_ORIGIN = 'https://hhjht11005-zj.github.io';
 const PUBLIC_ALBUM_PARSE_ENDPOINT = 'https://taiwan-rich4-game.cloud.run/api/online/photos/parse-album';
+const PUBLIC_AI_ANALYZE_ENDPOINT = 'https://taiwan-rich4-game.cloud.run/api/online/photos/ai-analyze';
 
 function readSeenMap() {
   try {
@@ -62,6 +63,7 @@ export class OnlineSessionManager {
     this.onlineGame.state.settings.reducedMotion = readReducedMotionPref();
 
     this.backendAvailable = false;
+    this.aiServerKeyConfigured = false;
     this.mode = 'local'; // 'online' | 'local'
     this.fb = null;
     this.fbUser = null;
@@ -215,6 +217,7 @@ export class OnlineSessionManager {
       const data = await resp.json();
       if (!data || !data.ok) throw new Error('invalid health');
       this.backendAvailable = true;
+      this.aiServerKeyConfigured = Boolean(data.aiConfigured);
     } catch (_) {
       this.backendAvailable = false;
       this.mode = 'local';
@@ -785,6 +788,52 @@ export class OnlineSessionManager {
       }
       if (!resp.ok || !data.ok) {
         return { ok: false, status: resp.status, code: data.code || 'parse_failed', error: data.error || '相簿解析失敗。' };
+      }
+      return data;
+    } catch (_) {
+      return { ok: false, code: 'network_error', error: '連線暫時不穩，請稍後再試。' };
+    }
+  }
+
+  async analyzePhotosWithAi({ items, apiKey = '' } = {}) {
+    if (!this.canParseGooglePhotosAlbum()) {
+      return { ok: false, code: 'offline_unsupported', error: '離線單檔無法呼叫 AI 看圖服務，請使用線上版網址。' };
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return { ok: false, code: 'empty_items', error: '沒有可分析的照片。' };
+    }
+    const endpoint = this.backendAvailable ? '/api/online/photos/ai-analyze' : PUBLIC_AI_ANALYZE_ENDPOINT;
+    const headers = { 'Content-Type': 'application/json' };
+    const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+    if (cleanKey) {
+      headers['X-Gemini-Api-Key'] = cleanKey;
+    }
+    const myEpoch = this._authEpoch;
+    const useAuth = Boolean(this.backendAvailable && this.isOnlineMode() && this.fb && this.fbUser);
+    if (useAuth) {
+      const token = await this.fb.getCurrentIdToken();
+      if (myEpoch !== this._authEpoch) {
+        return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+      }
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ items })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (useAuth && myEpoch !== this._authEpoch) {
+        return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+      }
+      if (!resp.ok || !data.ok) {
+        return {
+          ok: false,
+          status: resp.status,
+          code: data.code || 'ai_failed',
+          error: data.error || 'AI 看圖分析失敗。'
+        };
       }
       return data;
     } catch (_) {

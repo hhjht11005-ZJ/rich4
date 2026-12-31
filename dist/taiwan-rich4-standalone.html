@@ -2620,6 +2620,181 @@ select.form-inp.is-unset {
   background: #ffeab3;
 }
 
+.imp-tpl-btn.is-ai {
+  background: linear-gradient(180deg, #ede9fe 0%, #ddd6fe 100%);
+  border-color: #6b46c1;
+  color: #3b1d7a;
+}
+
+.imp-tpl-btn.is-ai:hover {
+  background: #d3c7fc;
+}
+
+.imp-ai-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid rgba(107, 70, 193, 0.45);
+  background: linear-gradient(180deg, #faf7ff 0%, #f1ebff 100%);
+  margin-bottom: 10px;
+}
+
+.imp-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.2px;
+  font-weight: 900;
+  color: #3b1d7a;
+  margin-bottom: 6px;
+}
+
+.imp-ai-link {
+  font-size: 11px;
+  font-weight: 800;
+  color: #5b21b6;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.imp-ai-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.imp-ai-row .form-inp {
+  flex: 1;
+  min-width: 150px;
+  margin-top: 0;
+  padding: 5px 8px;
+  font-size: 11.8px;
+}
+
+.imp-pillar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(107, 63, 29, 0.28);
+}
+
+.imp-pillar-controls .btn-sub {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+}
+
+.imp-pillar-controls .btn-wood-opt.is-active {
+  background: #ffe8a3;
+  border-color: #b7791f;
+  color: #3d210c;
+}
+
+.imp-ai-progress {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(107, 70, 193, 0.35);
+  font-size: 11.2px;
+  font-weight: 800;
+  color: #3b1d7a;
+  box-sizing: border-box;
+}
+
+.imp-date-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 10px;
+  border: 1.8px solid rgba(107, 63, 29, 0.32);
+  background: rgba(255, 252, 240, 0.65);
+}
+
+.imp-date-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(107, 63, 29, 0.25);
+}
+
+.imp-date-label {
+  font-size: 11.6px;
+  font-weight: 900;
+  color: var(--wood-dark);
+}
+
+.imp-date-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 190px;
+  justify-content: flex-end;
+}
+
+.imp-date-controls select.form-inp {
+  flex: 1;
+  min-width: 110px;
+  max-width: 185px;
+  margin-top: 0;
+  padding: 4px 6px;
+  font-size: 11.2px;
+}
+
+.imp-date-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.imp-pill.imp-loc-ai {
+  background: #ede9fe;
+  border-color: #6b46c1;
+  color: #3b1d7a;
+}
+
+.imp-ai-note {
+  font-size: 10.8px;
+  font-weight: 700;
+  color: #4c2a85;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.imp-span-2 {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 420px) {
+  .imp-ai-row .form-inp {
+    flex-basis: 100%;
+  }
+  .imp-date-controls {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+  .imp-date-controls select.form-inp {
+    max-width: none;
+  }
+  .imp-pillar-controls .btn-sub,
+  .imp-pillar-controls .btn-wood-opt {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+}
+
+
 </style>
 </head>
 <body>
@@ -3085,6 +3260,580 @@ const INITIAL_BOARD_TILES = [
     photoQuizSlot: { locked: true, note: '待接 Google 相簿真實旅遊照片題（僅雙人可見）' }
   }
 ];
+
+
+// === js/data/landmarkCoords.js ===
+
+/**
+ * 台灣地圖大富翁 — 29 個景點真實 WGS84 座標與最近地標 Haversine 配對（前後端共用）
+ */
+const LANDMARK_COORDS = {
+  1: [25.0355, 121.5197],
+  2: [25.0339, 121.5645],
+  3: [25.1282, 121.7436],
+  4: [25.1099, 121.8452],
+  6: [24.8268, 121.7717],
+  7: [24.6766, 121.7695],
+  8: [24.5967, 121.8511],
+  9: [24.1932, 121.6736],
+  10: [24.1585, 121.6213],
+  11: [24.0277, 121.6291],
+  13: [23.0977, 121.2139],
+  14: [22.9125, 121.1213],
+  15: [23.1248, 121.4106],
+  17: [22.5070, 120.9616],
+  18: [22.0041, 120.7440],
+  19: [21.9449, 120.7995],
+  20: [21.9022, 120.8520],
+  22: [22.6199, 120.2816],
+  23: [22.6805, 120.2929],
+  24: [23.0016, 120.1606],
+  25: [22.9975, 120.2025],
+  26: [23.0108, 120.1997],
+  27: [23.5105, 120.8065],
+  29: [23.8588, 120.9160],
+  30: [24.1449, 120.6844],
+  31: [24.1788, 120.6467],
+  33: [24.8045, 120.9657],
+  34: [24.8837, 121.2877],
+  35: [25.1704, 121.4394]
+};
+
+function round4(n) {
+  return Math.round(n * 10000) / 10000;
+}
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+function findNearestLandmarkByGps(lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return null;
+
+  const inTaiwan = lat >= 21.5 && lat <= 26.5 && lng >= 118.0 && lng <= 122.5;
+  if (!inTaiwan) {
+    return { inTaiwan: false, tileId: null, distanceKm: null, lat: round4(lat), lng: round4(lng) };
+  }
+
+  let bestId = null;
+  let bestKm = Infinity;
+  for (const [idStr, [tLat, tLng]] of Object.entries(LANDMARK_COORDS)) {
+    const d = haversineKm(lat, lng, tLat, tLng);
+    if (d < bestKm) {
+      bestKm = d;
+      bestId = Number(idStr);
+    }
+  }
+  return {
+    inTaiwan: true,
+    tileId: bestId,
+    distanceKm: Math.round(bestKm * 10) / 10,
+    lat: round4(lat),
+    lng: round4(lng)
+  };
+}
+
+
+// === js/utils/photoExifMatcher.js ===
+
+/**
+ * 台灣地圖大富翁 — 瀏覽器端本機 EXIF GPS / ZIP 解析與相簿時間對齊工具（零上傳原圖）
+ */
+
+const EXIF_MAX_BYTES = 131072;
+const SIDECAR_MAX_BYTES = 65536;
+const MATCH_TOLERANCE_MS = 120_000; // 2 分鐘
+
+function readAscii(bytes, start, len) {
+  if (start < 0 || len < 0 || start + len > bytes.length) return '';
+  let out = '';
+  for (let i = start; i < start + len; i++) {
+    const ch = bytes[i];
+    if (ch === 0) break;
+    out += String.fromCharCode(ch);
+  }
+  return out.trim();
+}
+
+function parseExifDateAndMs(str, offsetStr = '') {
+  if (typeof str !== 'string') return { takenDate: '', takenAtMs: null };
+  const m = str.trim().match(/^(\d{4}):(\d{2}):(\d{2})(?:\s+(\d{2}):(\d{2}):(\d{2}))?/);
+  if (!m) return { takenDate: '', takenAtMs: null };
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const da = Number(m[3]);
+  if (y < 1995 || y > 2100 || mo < 1 || mo > 12 || da < 1 || da > 31) {
+    return { takenDate: '', takenAtMs: null };
+  }
+  const takenDate = `${m[1]}/${m[2]}/${m[3]}`;
+  if (m[4] === undefined) return { takenDate, takenAtMs: null };
+  let tz = '+08:00';
+  if (typeof offsetStr === 'string' && /^[+-]\d{2}:\d{2}$/.test(offsetStr.trim())) {
+    tz = offsetStr.trim();
+  }
+  const iso = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${tz}`;
+  const ms = Date.parse(iso);
+  return { takenDate, takenAtMs: Number.isFinite(ms) ? ms : null };
+}
+
+function formatTaipeiDate(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '';
+  if (ms < 946684800000 || ms > 2208988800000) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Taipei',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date(ms));
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    return y && m && d ? `${y}/${m}/${d}` : '';
+  } catch (_) {
+    return '';
+  }
+}
+function parseExifFromArrayBuffer(arrayBuffer) {
+  const result = { lat: null, lng: null, takenDate: '', takenAtMs: null };
+  if (!arrayBuffer || arrayBuffer.byteLength < 16) return result;
+  const bytes = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+  let tiffStart = -1;
+
+  // JPEG APP1 Exif 區段掃描
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 4 <= bytes.length) {
+      if (bytes[offset] !== 0xff) break;
+      const marker = bytes[offset + 1];
+      offset += 2;
+      if (marker === 0xda || marker === 0xd9) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (offset + 2 > bytes.length) break;
+      const segLen = view.getUint16(offset, false);
+      if (segLen < 2 || offset + segLen > bytes.length) break;
+      if (marker === 0xe1 && segLen >= 16 && readAscii(bytes, offset + 2, 6) === 'Exif') {
+        if (bytes[offset + 6] === 0 && bytes[offset + 7] === 0) {
+          tiffStart = offset + 8;
+          break;
+        }
+      }
+      offset += segLen;
+    }
+  }
+
+  // 後備簽章掃描（支援 WebP / PNG / HEIC 前 128KB）
+  if (tiffStart < 0) {
+    const maxScan = Math.min(bytes.length - 14, EXIF_MAX_BYTES);
+    for (let i = 0; i <= maxScan; i++) {
+      if (
+        bytes[i] === 0x45 && bytes[i + 1] === 0x78 &&
+        bytes[i + 2] === 0x69 && bytes[i + 3] === 0x66 &&
+        bytes[i + 4] === 0x00 && bytes[i + 5] === 0x00
+      ) {
+        const cand = i + 6;
+        const b0 = bytes[cand];
+        const b1 = bytes[cand + 1];
+        if (
+          (b0 === 0x49 && b1 === 0x49 && view.getUint16(cand + 2, true) === 0x002a) ||
+          (b0 === 0x4d && b1 === 0x4d && view.getUint16(cand + 2, false) === 0x002a)
+        ) {
+          tiffStart = cand;
+          break;
+        }
+      }
+    }
+  }
+
+  if (tiffStart < 0 || tiffStart + 8 > bytes.length) return result;
+  let le = false;
+  if (bytes[tiffStart] === 0x49 && bytes[tiffStart + 1] === 0x49) le = true;
+  else if (bytes[tiffStart] === 0x4d && bytes[tiffStart + 1] === 0x4d) le = false;
+  else return result;
+
+  const u16 = (pos) => (pos >= 0 && pos + 2 <= bytes.length ? view.getUint16(pos, le) : null);
+  const u32 = (pos) => (pos >= 0 && pos + 4 <= bytes.length ? view.getUint32(pos, le) : null);
+  const i32 = (pos) => (pos >= 0 && pos + 4 <= bytes.length ? view.getInt32(pos, le) : null);
+
+  if (u16(tiffStart + 2) !== 0x002a) return result;
+  const ifd0Off = u32(tiffStart + 4);
+  if (ifd0Off === null || ifd0Off < 8 || tiffStart + ifd0Off + 2 > bytes.length) return result;
+
+  const readIfd = (ifdPos) => {
+    const count = u16(ifdPos);
+    if (count === null || count > 200) return [];
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      const ep = ifdPos + 2 + i * 12;
+      if (ep + 12 > bytes.length) break;
+      list.push({
+        tag: u16(ep),
+        type: u16(ep + 2),
+        cnt: u32(ep + 4),
+        valPos: ep + 8,
+        valOff: u32(ep + 8)
+      });
+    }
+    return list;
+  };
+
+  const readEntryAscii = (entry) => {
+    if (!entry || entry.type !== 2 || !entry.cnt || entry.cnt > 64) return '';
+    const start = entry.cnt <= 4 ? entry.valPos : tiffStart + entry.valOff;
+    if (start < 0 || start + entry.cnt > bytes.length) return '';
+    return readAscii(bytes, start, entry.cnt);
+  };
+
+  const readRationalTriplet = (entry) => {
+    if (!entry || (entry.type !== 5 && entry.type !== 10) || entry.cnt < 3) return null;
+    const start = tiffStart + entry.valOff;
+    if (start < 0 || start + 24 > bytes.length) return null;
+    const vals = [];
+    for (let i = 0; i < 3; i++) {
+      const p = start + i * 8;
+      const num = entry.type === 10 ? i32(p) : u32(p);
+      const den = entry.type === 10 ? i32(p + 4) : u32(p + 4);
+      if (num === null || den === null || den === 0) return null;
+      vals.push(num / den);
+    }
+    return vals[0] + vals[1] / 60 + vals[2] / 3600;
+  };
+
+  const ifd0 = readIfd(tiffStart + ifd0Off);
+  const exifPtr = ifd0.find((e) => e.tag === 0x8769);
+  const gpsPtr = ifd0.find((e) => e.tag === 0x8825);
+  let rawDateStr = readEntryAscii(ifd0.find((e) => e.tag === 0x0132));
+  let offsetStr = '';
+
+  if (exifPtr && exifPtr.valOff !== null && tiffStart + exifPtr.valOff + 2 <= bytes.length) {
+    const exifIfd = readIfd(tiffStart + exifPtr.valOff);
+    const dto = readEntryAscii(exifIfd.find((e) => e.tag === 0x9003));
+    const cd = readEntryAscii(exifIfd.find((e) => e.tag === 0x9004));
+    offsetStr = readEntryAscii(exifIfd.find((e) => e.tag === 0x9011));
+    if (dto) rawDateStr = dto;
+    else if (cd) rawDateStr = cd;
+  }
+
+  const dtParsed = parseExifDateAndMs(rawDateStr, offsetStr);
+  result.takenDate = dtParsed.takenDate;
+  result.takenAtMs = dtParsed.takenAtMs;
+
+  if (gpsPtr && gpsPtr.valOff !== null && tiffStart + gpsPtr.valOff + 2 <= bytes.length) {
+    const gpsIfd = readIfd(tiffStart + gpsPtr.valOff);
+    const latRef = readEntryAscii(gpsIfd.find((e) => e.tag === 0x0001)).toUpperCase();
+    const latAbs = readRationalTriplet(gpsIfd.find((e) => e.tag === 0x0002));
+    const lngRef = readEntryAscii(gpsIfd.find((e) => e.tag === 0x0003)).toUpperCase();
+    const lngAbs = readRationalTriplet(gpsIfd.find((e) => e.tag === 0x0004));
+    if (latAbs !== null && lngAbs !== null) {
+      const lat = latRef === 'S' ? -latAbs : latAbs;
+      const lng = lngRef === 'W' ? -lngAbs : lngAbs;
+      if (
+        Number.isFinite(lat) && Number.isFinite(lng) &&
+        Math.abs(lat) <= 90 && Math.abs(lng) <= 180 &&
+        !(Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001)
+      ) {
+        result.lat = lat;
+        result.lng = lng;
+      }
+    }
+  }
+
+  return result;
+}
+
+async function readDeflatePrefix(blob, maxBytes) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  const ds = new DecompressionStream('deflate-raw');
+  const stream = blob.stream().pipeThrough(ds);
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
+      const remain = maxBytes - total;
+      if (chunk.length >= remain) {
+        chunks.push(chunk.subarray(0, remain));
+        total += remain;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(chunk);
+      total += chunk.length;
+    }
+  } catch (_) {
+    if (total === 0) return null;
+  } finally {
+    try { reader.releaseLock(); } catch (_) { /* ignore */ }
+  }
+  const merged = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    merged.set(c, pos);
+    pos += c.length;
+  }
+  return merged;
+}
+
+async function readZipEntries(zipFile) {
+  const size = zipFile.size;
+  if (size < 22) return { images: [], sidecars: new Map() };
+
+  const tailLen = Math.min(size, 65557);
+  const tailBuf = new Uint8Array(await zipFile.slice(size - tailLen, size).arrayBuffer());
+  const tailView = new DataView(tailBuf.buffer, tailBuf.byteOffset, tailBuf.byteLength);
+
+  let eocdPos = -1;
+  for (let i = tailBuf.length - 22; i >= 0; i--) {
+    if (tailView.getUint32(i, true) === 0x06054b50) {
+      eocdPos = i;
+      break;
+    }
+  }
+  if (eocdPos < 0) return { images: [], sidecars: new Map() };
+
+  const cdCount = tailView.getUint16(eocdPos + 10, true);
+  const cdSize = tailView.getUint32(eocdPos + 12, true);
+  const cdOffset = tailView.getUint32(eocdPos + 16, true);
+  if (cdOffset + cdSize > size || cdSize === 0 || cdCount === 0) {
+    return { images: [], sidecars: new Map() };
+  }
+
+  const cdBuf = new Uint8Array(await zipFile.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
+  const cdView = new DataView(cdBuf.buffer, cdBuf.byteOffset, cdBuf.byteLength);
+  const decoder = new TextDecoder('utf-8');
+
+  const images = [];
+  const sidecars = new Map();
+  let ptr = 0;
+
+  for (let i = 0; i < cdCount && ptr + 46 <= cdBuf.length; i++) {
+    if (cdView.getUint32(ptr, true) !== 0x02014b50) break;
+    const method = cdView.getUint16(ptr + 10, true);
+    const compSize = cdView.getUint32(ptr + 20, true);
+    const uncompSize = cdView.getUint32(ptr + 24, true);
+    const nameLen = cdView.getUint16(ptr + 28, true);
+    const extraLen = cdView.getUint16(ptr + 30, true);
+    const commentLen = cdView.getUint16(ptr + 32, true);
+    const localHeaderOff = cdView.getUint32(ptr + 42, true);
+    const entryName = decoder.decode(cdBuf.subarray(ptr + 46, ptr + 46 + nameLen));
+    ptr += 46 + nameLen + extraLen + commentLen;
+
+    if (!entryName || entryName.endsWith('/') || entryName.includes('__MACOSX/')) continue;
+    const baseName = entryName.split('/').pop() || entryName;
+    const isImage = /\.(jpe?g|png|webp|heic|heif)$/i.test(baseName);
+    const isJson = /\.json$/i.test(baseName) && uncompSize <= SIDECAR_MAX_BYTES && compSize <= SIDECAR_MAX_BYTES;
+    if (!isImage && !isJson) continue;
+    if (localHeaderOff + 30 > size) continue;
+
+    const lfhBuf = new Uint8Array(await zipFile.slice(localHeaderOff, localHeaderOff + 30).arrayBuffer());
+    const lfhView = new DataView(lfhBuf.buffer, lfhBuf.byteOffset, lfhBuf.byteLength);
+    if (lfhView.getUint32(0, true) !== 0x04034b50) continue;
+    const lfhNameLen = lfhView.getUint16(26, true);
+    const lfhExtraLen = lfhView.getUint16(28, true);
+    const dataStart = localHeaderOff + 30 + lfhNameLen + lfhExtraLen;
+    if (dataStart >= size || dataStart + compSize > size) continue;
+
+    let bytes = null;
+    const cap = isJson ? SIDECAR_MAX_BYTES : EXIF_MAX_BYTES;
+    if (method === 0) {
+      bytes = new Uint8Array(await zipFile.slice(dataStart, dataStart + Math.min(compSize, cap)).arrayBuffer());
+    } else if (method === 8) {
+      bytes = await readDeflatePrefix(zipFile.slice(dataStart, dataStart + compSize), cap);
+    }
+    if (!bytes || bytes.length === 0) continue;
+
+    if (isJson) {
+      try {
+        const parsed = JSON.parse(decoder.decode(bytes));
+        const lat = Number(parsed?.geoData?.latitude ?? parsed?.geoDataExif?.latitude);
+        const lng = Number(parsed?.geoData?.longitude ?? parsed?.geoDataExif?.longitude);
+        const tsSec = Number(parsed?.photoTakenTime?.timestamp);
+        if (baseName) {
+          sidecars.set(baseName.toLowerCase(), {
+            lat: Number.isFinite(lat) && Number.isFinite(lng) && !(Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) ? lat : null,
+            lng: Number.isFinite(lat) && Number.isFinite(lng) && !(Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) ? lng : null,
+            takenAtMs: Number.isFinite(tsSec) && tsSec > 946684800 ? tsSec * 1000 : null,
+            title: typeof parsed?.title === 'string' ? parsed.title : ''
+          });
+        }
+      } catch (_) {
+        // ignore invalid json
+      }
+      continue;
+    }
+
+    const exif = parseExifFromArrayBuffer(bytes);
+    images.push({ name: baseName, ...exif });
+  }
+
+  return { images, sidecars };
+}
+async function readLocalFilesAndZips(fileList) {
+  const files = Array.from(fileList || []);
+  const records = [];
+  let totalImages = 0;
+
+  for (const file of files) {
+    const fname = file?.name || '';
+    const isZip = /\.zip$/i.test(fname) || file?.type === 'application/zip' || file?.type === 'application/x-zip-compressed';
+
+    if (isZip) {
+      const { images, sidecars } = await readZipEntries(file);
+      for (const img of images) {
+        totalImages += 1;
+        let { lat, lng, takenDate, takenAtMs } = img;
+        // 若 EXIF 缺少 GPS 或時間，嘗試以 Google Takeout sidecar JSON 補齊
+        const side = sidecars.get(`${img.name}.json`.toLowerCase())
+          || sidecars.get(`${img.name.replace(/\.[^.]+$/, '')}.json`.toLowerCase());
+        if (side) {
+          if (lat === null && side.lat !== null) {
+            lat = side.lat;
+            lng = side.lng;
+          }
+          if (!takenAtMs && side.takenAtMs) {
+            takenAtMs = side.takenAtMs;
+            if (!takenDate) takenDate = formatTaipeiDate(takenAtMs);
+          }
+        }
+        const geo = lat !== null && lng !== null ? findNearestLandmarkByGps(lat, lng) : null;
+        records.push({ name: img.name, lat, lng, takenDate, takenAtMs, geo });
+      }
+      continue;
+    }
+
+    const isImage = (file?.type && file.type.startsWith('image/')) || /\.(jpe?g|png|webp|heic|heif)$/i.test(fname);
+    if (!isImage) continue;
+
+    totalImages += 1;
+    const slice = file.slice(0, Math.min(file.size, EXIF_MAX_BYTES));
+    const buf = await slice.arrayBuffer();
+    const exif = parseExifFromArrayBuffer(buf);
+    const geo = exif.lat !== null && exif.lng !== null ? findNearestLandmarkByGps(exif.lat, exif.lng) : null;
+    records.push({
+      name: fname,
+      lat: exif.lat,
+      lng: exif.lng,
+      takenDate: exif.takenDate,
+      takenAtMs: exif.takenAtMs,
+      geo
+    });
+  }
+
+  const withGps = records.filter((r) => r.geo !== null).length;
+  return { totalImages, withGps, records };
+}
+function matchLocalExifToStagedPhotos(localRecords, stagedPhotos, tiles = []) {
+  const gpsRecords = (localRecords || []).filter((r) => r && r.geo && r.lat !== null && r.lng !== null);
+  const updates = new Map();
+  if (gpsRecords.length === 0 || !Array.isArray(stagedPhotos) || stagedPhotos.length === 0) {
+    return { matchedCount: 0, updates };
+  }
+
+  const usedLocal = new Set();
+  const usedStaged = new Set();
+
+  const applyGeo = (sIdx, rec, source) => {
+    const geo = rec.geo;
+    if (geo.inTaiwan && Number.isInteger(geo.tileId)) {
+      updates.set(sIdx, {
+        tileId: geo.tileId,
+        distanceKm: geo.distanceKm,
+        locationSource: source,
+        locationLabel: tiles[geo.tileId]?.shortName || '',
+        takenDate: rec.takenDate || stagedPhotos[sIdx]?.takenDate || ''
+      });
+    } else {
+      updates.set(sIdx, {
+        tileId: null,
+        distanceKm: null,
+        locationSource: 'overseas_gps',
+        locationLabel: `${geo.lat}, ${geo.lng}`,
+        takenDate: rec.takenDate || stagedPhotos[sIdx]?.takenDate || ''
+      });
+    }
+    usedStaged.add(sIdx);
+  };
+
+  // Pass 1：2 分鐘內 1 對 1 最接近拍攝時間配對
+  const pairs1 = [];
+  stagedPhotos.forEach((sp, sIdx) => {
+    if (typeof sp?.takenAtMs !== 'number') return;
+    gpsRecords.forEach((rec, lIdx) => {
+      if (typeof rec.takenAtMs !== 'number') return;
+      const diff = Math.abs(rec.takenAtMs - sp.takenAtMs);
+      if (diff <= MATCH_TOLERANCE_MS) {
+        pairs1.push({ sIdx, lIdx, diff });
+      }
+    });
+  });
+  pairs1.sort((a, b) => a.diff - b.diff);
+  for (const p of pairs1) {
+    if (usedStaged.has(p.sIdx) || usedLocal.has(p.lIdx)) continue;
+    usedLocal.add(p.lIdx);
+    applyGeo(p.sIdx, gpsRecords[p.lIdx], 'local_exif_gps');
+  }
+
+  // Pass 2：容許 1–14 小時整數時區偏移（相機/時區差異）1 對 1 配對
+  const pairs2 = [];
+  stagedPhotos.forEach((sp, sIdx) => {
+    if (usedStaged.has(sIdx) || typeof sp?.takenAtMs !== 'number') return;
+    gpsRecords.forEach((rec, lIdx) => {
+      if (usedLocal.has(lIdx) || typeof rec.takenAtMs !== 'number') return;
+      const diff = Math.abs(rec.takenAtMs - sp.takenAtMs);
+      const nearestHour = Math.round(diff / 3_600_000);
+      if (nearestHour >= 1 && nearestHour <= 14 && Math.abs(diff - nearestHour * 3_600_000) <= MATCH_TOLERANCE_MS) {
+        pairs2.push({ sIdx, lIdx, residual: Math.abs(diff - nearestHour * 3_600_000) });
+      }
+    });
+  });
+  pairs2.sort((a, b) => a.residual - b.residual);
+  for (const p of pairs2) {
+    if (usedStaged.has(p.sIdx) || usedLocal.has(p.lIdx)) continue;
+    usedLocal.add(p.lIdx);
+    applyGeo(p.sIdx, gpsRecords[p.lIdx], 'local_exif_gps');
+  }
+
+  // Pass 3：同日共識後備（若該日所有含 GPS 原圖都落在同一個台灣地標，自動套給同日尚未配對的照片）
+  const dayBuckets = new Map();
+  for (const rec of gpsRecords) {
+    if (!rec.takenDate || !rec.geo.inTaiwan || !Number.isInteger(rec.geo.tileId)) continue;
+    if (!dayBuckets.has(rec.takenDate)) dayBuckets.set(rec.takenDate, []);
+    dayBuckets.get(rec.takenDate).push(rec);
+  }
+  stagedPhotos.forEach((sp, sIdx) => {
+    if (usedStaged.has(sIdx) || !sp?.takenDate) return;
+    const bucket = dayBuckets.get(sp.takenDate);
+    if (!bucket || bucket.length === 0) return;
+    const uniqueTileIds = new Set(bucket.map((r) => r.geo.tileId));
+    if (uniqueTileIds.size === 1) {
+      const sample = bucket[0];
+      updates.set(sIdx, {
+        tileId: sample.geo.tileId,
+        distanceKm: sample.geo.distanceKm,
+        locationSource: 'local_exif_day',
+        locationLabel: tiles[sample.geo.tileId]?.shortName || '',
+        takenDate: sp.takenDate
+      });
+      usedStaged.add(sIdx);
+    }
+  });
+
+  return { matchedCount: updates.size, updates };
+}
 
 
 // === js/data/playersConfig.js ===
@@ -6413,6 +7162,7 @@ const REDUCED_MOTION_KEY = 'taiwan_rich4_reduced_motion_v1';
 const ONLINE_SEEN_KEY = 'taiwan_rich4_online_seen_v1';
 const GITHUB_PAGES_ORIGIN = 'https://hhjht11005-zj.github.io';
 const PUBLIC_ALBUM_PARSE_ENDPOINT = 'https://taiwan-rich4-game.cloud.run/api/online/photos/parse-album';
+const PUBLIC_AI_ANALYZE_ENDPOINT = 'https://taiwan-rich4-game.cloud.run/api/online/photos/ai-analyze';
 
 function readSeenMap() {
   try {
@@ -6461,6 +7211,7 @@ class OnlineSessionManager {
     this.onlineGame.state.settings.reducedMotion = readReducedMotionPref();
 
     this.backendAvailable = false;
+    this.aiServerKeyConfigured = false;
     this.mode = 'local'; // 'online' | 'local'
     this.fb = null;
     this.fbUser = null;
@@ -6614,6 +7365,7 @@ class OnlineSessionManager {
       const data = await resp.json();
       if (!data || !data.ok) throw new Error('invalid health');
       this.backendAvailable = true;
+      this.aiServerKeyConfigured = Boolean(data.aiConfigured);
     } catch (_) {
       this.backendAvailable = false;
       this.mode = 'local';
@@ -7184,6 +7936,52 @@ class OnlineSessionManager {
       }
       if (!resp.ok || !data.ok) {
         return { ok: false, status: resp.status, code: data.code || 'parse_failed', error: data.error || '相簿解析失敗。' };
+      }
+      return data;
+    } catch (_) {
+      return { ok: false, code: 'network_error', error: '連線暫時不穩，請稍後再試。' };
+    }
+  }
+
+  async analyzePhotosWithAi({ items, apiKey = '' } = {}) {
+    if (!this.canParseGooglePhotosAlbum()) {
+      return { ok: false, code: 'offline_unsupported', error: '離線單檔無法呼叫 AI 看圖服務，請使用線上版網址。' };
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return { ok: false, code: 'empty_items', error: '沒有可分析的照片。' };
+    }
+    const endpoint = this.backendAvailable ? '/api/online/photos/ai-analyze' : PUBLIC_AI_ANALYZE_ENDPOINT;
+    const headers = { 'Content-Type': 'application/json' };
+    const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+    if (cleanKey) {
+      headers['X-Gemini-Api-Key'] = cleanKey;
+    }
+    const myEpoch = this._authEpoch;
+    const useAuth = Boolean(this.backendAvailable && this.isOnlineMode() && this.fb && this.fbUser);
+    if (useAuth) {
+      const token = await this.fb.getCurrentIdToken();
+      if (myEpoch !== this._authEpoch) {
+        return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+      }
+      if (token) headers.Authorization = `Bearer ${token}`;
+    }
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ items })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (useAuth && myEpoch !== this._authEpoch) {
+        return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+      }
+      if (!resp.ok || !data.ok) {
+        return {
+          ok: false,
+          status: resp.status,
+          code: data.code || 'ai_failed',
+          error: data.error || 'AI 看圖分析失敗。'
+        };
       }
       return data;
     } catch (_) {
@@ -9007,6 +9805,11 @@ function drawHeart(ctx, cx, cy, size) {
  *              「減少動畫」切換、清楚顯示當前視角（「全觀中」／「跟隨中」）與「今日 3/3」、
  *              換回合清空舊骰面、固定分頁列不隨內文捲走。
  */
+
+
+
+
+const AI_KEY_STORAGE = 'taiwan_rich4_ai_key_v1';
 class UIController {
   constructor(gameState, renderer, assetSrcs, onlineSession = null) {
     this.game = gameState;
@@ -10842,9 +11645,35 @@ class UIController {
   _renderAlbumImportTab(bodyEl, lands) {
     const isOnline = this.isOnline();
     const canFetchAlbum = Boolean(this.online?.canParseGooglePhotosAlbum?.());
-    const tileOptionsHtml = (selectedId, allowEmpty = true) => {
+    const serverAiReady = Boolean(this.online?.aiServerKeyConfigured);
+    const pwPhotoUrlRe = /^https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_-]{30,}(=[A-Za-z0-9_-]{1,40})?$/;
+    const lockedLocationSources = new Set([
+      'exif_gps',
+      'album_gps',
+      'photo_page_gps',
+      'local_exif_gps',
+      'local_exif_day',
+      'day_bulk',
+      'manual'
+    ]);
+
+    const readAiKey = () => {
+      try { return (localStorage.getItem(AI_KEY_STORAGE) || '').trim(); } catch (_) { return ''; }
+    };
+    const saveAiKey = (val) => {
+      try {
+        const clean = (val || '').trim();
+        if (clean) localStorage.setItem(AI_KEY_STORAGE, clean);
+        else localStorage.removeItem(AI_KEY_STORAGE);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    };
+
+    const tileOptionsHtml = (selectedId, allowEmpty = true, emptyLabel = '— 請選擇景點 —') => {
       const head = allowEmpty
-        ? `<option value="" ${!Number.isInteger(selectedId) ? 'selected' : ''}>— 請選擇景點 —</option>`
+        ? `<option value="" ${!Number.isInteger(selectedId) ? 'selected' : ''}>${escapeHtml(emptyLabel)}</option>`
         : '';
       return (
         head +
@@ -10889,11 +11718,28 @@ class UIController {
       };
     };
 
+    const applyQuestionObjToItem = (item, qObj) => {
+      if (!qObj) return;
+      const opts = Array.isArray(qObj.options) ? qObj.options : [];
+      item.q = qObj.q || item.q;
+      item.a = opts[0] || '';
+      item.b = opts[1] || '';
+      item.c = opts[2] || '';
+      item.d = opts[3] || '';
+      if (typeof qObj.fact === 'string' && qObj.fact.trim()) {
+        item.fact = qObj.fact.trim();
+      }
+    };
+
     const draft = this._importStagingDraft;
     let staged = Array.isArray(draft?.staged) ? draft.staged : [];
     let albumLabel = draft?.albumLabel || '';
     let suggestedTileId = Number.isInteger(draft?.suggestedTileId) ? draft.suggestedTileId : null;
     let fromAlbumFetch = Boolean(draft?.fromAlbumFetch);
+    let groupByDate = typeof draft?.groupByDate === 'boolean'
+      ? draft.groupByDate
+      : staged.some((s) => Boolean(s.takenDate));
+    let aiRunning = false;
     const savedAlbumUrl = draft?.albumUrl || '';
     const savedPasteText = draft?.pasteText || '';
 
@@ -10903,6 +11749,7 @@ class UIController {
         albumLabel,
         suggestedTileId,
         fromAlbumFetch,
+        groupByDate,
         albumUrl: document.getElementById('imp-album-url')?.value ?? savedAlbumUrl,
         pasteText: document.getElementById('imp-paste-area')?.value ?? savedPasteText
       };
@@ -10910,12 +11757,14 @@ class UIController {
 
     let fetchHint = '';
     if (canFetchAlbum && isOnline) {
-      fetchHint = '請確認相簿已開啟「連結分享」（唯讀解析公開照片）。若想自動偵測每張地點，請一併開啟相簿的「分享相片位置資訊」。';
+      fetchHint = '請確認相簿已開啟「連結分享」（唯讀解析公開照片）。想自動偵測每張地點，可開啟「分享相片位置資訊」、用原圖/ZIP 本機補 GPS，或啟用上方 AI 看圖。';
     } else if (canFetchAlbum && !isOnline) {
       fetchHint = '試玩模式已開放讀取 Google 相簿公開分享連結！解析後的題目會儲存在本機試玩進度中，不會影響線上正式局。';
     } else {
       fetchHint = '離線單檔無法連線讀取分享連結；請用線上版網址（同機試玩也支援）或改用下方方法 B 手動貼上網址。';
     }
+
+    const storedAiKey = readAiKey();
 
     bodyEl.innerHTML = `
       <div class="imp-section">
@@ -10925,6 +11774,24 @@ class UIController {
           <button id="imp-fetch-btn" class="btn-sub" type="button" ${canFetchAlbum ? '' : 'disabled'}>讀取相簿照片</button>
         </div>
         <p class="sub-hint" style="margin-top:5px">${fetchHint}</p>
+      </div>
+
+      <div class="imp-ai-box">
+        <div class="imp-ai-head">
+          <span>🤖 AI 看圖辨地點＋出題</span>
+          ${serverAiReady
+            ? `<span class="imp-pill imp-loc-gps">已由伺服器啟用（免填金鑰）</span>`
+            : `<a class="imp-ai-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">免費申請金鑰 ↗</a>`
+          }
+        </div>
+        ${serverAiReady ? '' : `
+          <div class="imp-ai-row">
+            <input id="imp-ai-key" class="form-inp" type="password" value="${escapeHtml(storedAiKey)}" placeholder="貼上 Gemini API 金鑰（僅存本機瀏覽器）" autocomplete="off" spellcheck="false" />
+            <button id="imp-ai-key-save" class="btn-wood-opt" type="button">儲存</button>
+            <button id="imp-ai-key-clear" class="btn-wood-opt" type="button">清除</button>
+          </div>
+          <p id="imp-ai-key-status" class="sub-hint" style="margin-top:4px">${storedAiKey ? '✅ 本機已儲存金鑰（僅於按 AI 分析時傳送，絕不寫入遊戲紀錄）。' : '未填金鑰也能手動整理、日期分群與本機原圖/ZIP 補 GPS。'}</p>
+        `}
       </div>
 
       <div class="imp-section">
@@ -10941,6 +11808,32 @@ class UIController {
     document.getElementById('imp-album-url')?.addEventListener('input', syncDraft);
     document.getElementById('imp-paste-area')?.addEventListener('input', syncDraft);
 
+    const keyStatusEl = document.getElementById('imp-ai-key-status');
+    document.getElementById('imp-ai-key-save')?.addEventListener('click', () => {
+      const val = (document.getElementById('imp-ai-key')?.value || '').trim();
+      if (!val) {
+        this.showToast('請先輸入 Gemini API 金鑰再儲存');
+        return;
+      }
+      if (val.length < 15 || !/^[\x21-\x7e]+$/.test(val)) {
+        this.showToast('金鑰格式看起來不正確，請確認沒有空白或換行');
+        return;
+      }
+      if (saveAiKey(val)) {
+        if (keyStatusEl) keyStatusEl.textContent = '✅ 本機已儲存金鑰（僅於按 AI 分析時傳送，絕不寫入遊戲紀錄）。';
+        this.showToast('已儲存 AI 金鑰於本機瀏覽器');
+      } else {
+        this.showToast('瀏覽器無法寫入本機儲存空間');
+      }
+    });
+    document.getElementById('imp-ai-key-clear')?.addEventListener('click', () => {
+      saveAiKey('');
+      const inp = document.getElementById('imp-ai-key');
+      if (inp) inp.value = '';
+      if (keyStatusEl) keyStatusEl.textContent = '已清除本機金鑰。未填金鑰仍可使用日期分群與本機原圖/ZIP 補 GPS。';
+      this.showToast('已清除本機 AI 金鑰');
+    });
+
     const stagingWrap = document.getElementById('imp-staging-wrap');
 
     const renderLocationBadge = (item) => {
@@ -10948,6 +11841,23 @@ class UIController {
       if (src === 'exif_gps' || src === 'album_gps' || src === 'photo_page_gps') {
         const dist = typeof item.distanceKm === 'number' ? ` 約 ${item.distanceKm} km` : '';
         return `<span class="imp-pill imp-loc-gps">📍 GPS${dist}</span>`;
+      }
+      if (src === 'local_exif_gps') {
+        const dist = typeof item.distanceKm === 'number' ? ` 約 ${item.distanceKm} km` : '';
+        return `<span class="imp-pill imp-loc-gps">📍 原圖 GPS${dist}</span>`;
+      }
+      if (src === 'local_exif_day') {
+        const label = item.locationLabel ? `（${escapeHtml(item.locationLabel)}）` : '';
+        return `<span class="imp-pill imp-loc-gps">📍 原圖同日 GPS${label}</span>`;
+      }
+      if (src === 'ai_vision') {
+        const confTxt = item.aiConfidence === 'high' ? '高信心' : '中信心';
+        const tip = item.aiReason ? ` title="${escapeHtml(item.aiReason)}"` : '';
+        return `<span class="imp-pill imp-loc-ai"${tip}>🤖 AI 辨識（${confTxt}）</span>`;
+      }
+      if (src === 'day_bulk') {
+        const label = item.locationLabel ? `（${escapeHtml(item.locationLabel)}）` : '';
+        return `<span class="imp-pill imp-loc-text">📅 整天套用${label}</span>`;
       }
       if (src === 'text_match' || src === 'album_title') {
         const label = item.locationLabel ? `（${escapeHtml(item.locationLabel)}）` : '';
@@ -10963,6 +11873,182 @@ class UIController {
       return '';
     };
 
+    const getEffectiveAiKey = () => {
+      if (serverAiReady) return '';
+      const typed = (document.getElementById('imp-ai-key')?.value || '').trim();
+      return typed || readAiKey();
+    };
+
+    const applyAiResultToItem = (item, r) => {
+      if (!r || !r.ok) return;
+      item.aiReason = r.locationReason || '';
+      item.aiSummary = r.sceneSummary || '';
+      const isLocLocked = lockedLocationSources.has(item.locationSource) && Number.isInteger(item.tileId);
+      if (!isLocLocked && Number.isInteger(r.suggestedTileId)) {
+        item.tileId = r.suggestedTileId;
+        item.locationSource = 'ai_vision';
+        item.aiConfidence = r.locationConfidence === 'high' ? 'high' : 'medium';
+        item.locationLabel = this.game.state.tiles[r.suggestedTileId]?.shortName || '';
+      } else if (!isLocLocked && !Number.isInteger(item.tileId)) {
+        item.aiConfidence = 'none';
+      }
+      if (Array.isArray(r.questions) && r.questions.length > 0) {
+        const prev = Array.isArray(item.aiQuestions) ? item.aiQuestions : [];
+        const seenQ = new Set(prev.map((q) => q.q));
+        const merged = [...prev];
+        let firstNewIdx = -1;
+        for (const qObj of r.questions) {
+          if (!qObj || !qObj.q || seenQ.has(qObj.q)) continue;
+          seenQ.add(qObj.q);
+          if (firstNewIdx < 0) firstNewIdx = merged.length;
+          merged.push(qObj);
+        }
+        item.aiQuestions = merged.slice(-6);
+        if (firstNewIdx >= 0 && firstNewIdx < item.aiQuestions.length) {
+          item.aiQIndex = Math.min(firstNewIdx, item.aiQuestions.length - 1);
+        } else {
+          item.aiQIndex = 0;
+        }
+        applyQuestionObjToItem(item, item.aiQuestions[item.aiQIndex]);
+      }
+    };
+
+    const renderCardHtml = (item, idx) => {
+      const aiQs = Array.isArray(item.aiQuestions) ? item.aiQuestions : [];
+      const aiIdx = Number.isInteger(item.aiQIndex) && aiQs.length ? (item.aiQIndex % aiQs.length) : 0;
+      const canAiFetch = canFetchAlbum && Boolean(item.photoUrl) && pwPhotoUrlRe.test(item.photoUrl);
+      const aiBtnLabel = aiQs.length > 1
+        ? `🔄 換一題 (${aiIdx + 1}/${aiQs.length})`
+        : aiQs.length === 1
+          ? '🔄 AI 再出一題'
+          : '✨ AI 出題';
+      const aiNote = item.aiReason && (!Number.isInteger(item.tileId) || item.locationSource === 'ai_vision')
+        ? `<div class="imp-ai-note">AI：${escapeHtml(item.aiReason)}</div>`
+        : '';
+
+      return `
+        <div class="imp-item-card" data-imp-idx="${idx}">
+          <div class="imp-item-head">
+            <input class="imp-item-check" type="checkbox" data-f="checked" ${item.checked ? 'checked' : ''} />
+            ${item.thumbUrl ? `<img class="imp-item-thumb" src="${escapeHtml(item.thumbUrl)}" data-lb-url="${escapeHtml(item.photoUrl)}" alt="照片 ${idx + 1}" referrerpolicy="no-referrer" loading="lazy" />` : ''}
+            <div class="imp-item-head-meta">
+              <select class="form-inp ${Number.isInteger(item.tileId) ? '' : 'is-unset'}" data-f="tileId">${tileOptionsHtml(item.tileId, true)}</select>
+              <input class="form-inp" data-f="q" maxlength="240" value="${escapeHtml(item.q)}" placeholder="題目內容（必填）" />
+            </div>
+          </div>
+          <div class="imp-meta-row">
+            ${item.takenDate ? `<span class="imp-pill">📅 ${escapeHtml(item.takenDate)}</span>` : ''}
+            ${renderLocationBadge(item)}
+          </div>
+          ${aiNote}
+          <div class="imp-tpl-row">
+            ${canAiFetch || aiQs.length > 0 ? `<button class="imp-tpl-btn is-ai" data-ai-card="${idx}" type="button">${aiBtnLabel}</button>` : ''}
+            ${canAiFetch && aiQs.length > 1 ? `<button class="imp-tpl-btn" data-ai-regen="${idx}" type="button">✨ AI 重產</button>` : ''}
+            <button class="imp-tpl-btn" data-tpl="clothes" type="button">👕 衣服顏色</button>
+            ${item.takenDate ? `<button class="imp-tpl-btn" data-tpl="date" type="button">📅 什麼時候</button>` : ''}
+            <button class="imp-tpl-btn" data-tpl="activity" type="button">📍 當時在做什麼</button>
+          </div>
+          <div class="imp-item-grid">
+            <input class="form-inp" data-f="a" maxlength="120" value="${escapeHtml(item.a || '')}" placeholder="選項 A 正解（必填）" />
+            <input class="form-inp" data-f="b" maxlength="120" value="${escapeHtml(item.b || '')}" placeholder="選項 B 干擾（必填）" />
+            <input class="form-inp" data-f="c" maxlength="120" value="${escapeHtml(item.c || '')}" placeholder="選項 C（選填）" />
+            <input class="form-inp" data-f="d" maxlength="120" value="${escapeHtml(item.d || '')}" placeholder="選項 D（選填）" />
+            <input class="form-inp imp-span-2" data-f="fact" maxlength="260" value="${escapeHtml(item.fact || '')}" placeholder="小知識／回憶說明（選填）" />
+          </div>
+        </div>
+      `;
+    };
+
+    const runAiForIndices = async (targetIndices, { forceRegen = false, statusPrefix = 'AI 分析中' } = {}) => {
+      if (aiRunning) return;
+      if (!this.online?.analyzePhotosWithAi || !canFetchAlbum) {
+        this.showToast('目前環境不支援 AI 看圖分析');
+        return;
+      }
+      const apiKey = getEffectiveAiKey();
+      if (!serverAiReady && !apiKey) {
+        document.getElementById('imp-ai-key')?.focus();
+        this.showToast('請先在上方填入 Gemini API 金鑰');
+        return;
+      }
+      const valid = targetIndices.filter((idx) => {
+        const it = staged[idx];
+        return it && it.photoUrl && pwPhotoUrlRe.test(it.photoUrl);
+      });
+      if (valid.length === 0) {
+        this.showToast('目前沒有可交給 AI 的 Google 相簿照片連結');
+        return;
+      }
+      aiRunning = true;
+      const runBtn = document.getElementById('imp-ai-run-btn');
+      const progressEl = document.getElementById('imp-ai-progress');
+      if (runBtn) {
+        runBtn.disabled = true;
+        runBtn.textContent = 'AI 分析中…';
+      }
+      let okCount = 0;
+      let failCount = 0;
+      let abortedMsg = '';
+      try {
+        for (let start = 0; start < valid.length; start += 4) {
+          const batchIndices = valid.slice(start, start + 4);
+          if (progressEl) {
+            progressEl.hidden = false;
+            progressEl.textContent = `${statusPrefix} ${Math.min(start + batchIndices.length, valid.length)} / ${valid.length} 張…`;
+          }
+          const items = batchIndices.map((idx) => {
+            const it = staged[idx];
+            const isLocLocked = lockedLocationSources.has(it.locationSource) && Number.isInteger(it.tileId);
+            const avoidQuestions = forceRegen && Array.isArray(it.aiQuestions)
+              ? it.aiQuestions.map((q) => q.q).slice(-4)
+              : [];
+            return {
+              id: String(idx),
+              photoUrl: it.photoUrl,
+              takenDate: it.takenDate || '',
+              knownTileId: isLocLocked ? it.tileId : null,
+              knownLocationHint: it.locationLabel && it.locationSource === 'text_match' ? it.locationLabel : '',
+              avoidQuestions
+            };
+          });
+          const res = await this.online.analyzePhotosWithAi({ items, apiKey });
+          if (!res.ok) {
+            abortedMsg = res.error || 'AI 分析失敗，請稍後再試';
+            if (['ai_key_required', 'ai_key_invalid', 'ai_rate_limited'].includes(res.code)) {
+              break;
+            }
+            failCount += batchIndices.length;
+            continue;
+          }
+          for (const r of res.results || []) {
+            const idx = Number(r.id);
+            if (!Number.isInteger(idx) || !staged[idx]) continue;
+            if (r.ok) {
+              applyAiResultToItem(staged[idx], r);
+              okCount += 1;
+            } else {
+              failCount += 1;
+            }
+          }
+          syncDraft();
+        }
+      } finally {
+        aiRunning = false;
+        renderStaging();
+        const progAfter = document.getElementById('imp-ai-progress');
+        if (abortedMsg) {
+          if (progAfter) { progAfter.hidden = false; progAfter.textContent = `⚠️ ${abortedMsg}`; }
+          this.showToast(abortedMsg);
+        } else {
+          const msg = failCount > 0
+            ? `AI 完成 ${okCount} 張（${failCount} 張略過或失敗）`
+            : `✨ AI 已完成 ${okCount} 張看圖辨地點與出題！`;
+          if (progAfter) { progAfter.hidden = false; progAfter.textContent = msg; }
+          this.showToast(msg);
+        }
+      }
+    };
+
     const renderStaging = () => {
       if (!staged.length) {
         stagingWrap.innerHTML = '';
@@ -10973,6 +12059,45 @@ class UIController {
       const datedCount = staged.filter((s) => Boolean(s.takenDate)).length;
       const bulkDefaultId = Number.isInteger(suggestedTileId) ? suggestedTileId : (lands[0]?.id ?? 1);
       const showGpsTip = fromAlbumFetch && staged.length > 0 && locatedCount === 0;
+
+      // 依日期分群
+      let listHtml = '';
+      if (groupByDate) {
+        const groupMap = new Map();
+        staged.forEach((item, idx) => {
+          const key = item.takenDate || '未標註日期';
+          if (!groupMap.has(key)) groupMap.set(key, []);
+          groupMap.get(key).push(idx);
+        });
+        const sortedKeys = [...groupMap.keys()].sort((a, b) => {
+          if (a === '未標註日期') return 1;
+          if (b === '未標註日期') return -1;
+          return a.localeCompare(b);
+        });
+        listHtml = sortedKeys.map((gKey) => {
+          const indices = groupMap.get(gKey);
+          const gLoc = indices.filter((i) => Number.isInteger(staged[i].tileId)).length;
+          return `
+            <div class="imp-date-group" data-day-group="${escapeHtml(gKey)}">
+              <div class="imp-date-group-head">
+                <span class="imp-date-label">📅 ${escapeHtml(gKey)}（${indices.length} 張 · 已定位 ${gLoc}）</span>
+                <div class="imp-date-controls">
+                  <select class="form-inp" data-day-select="${escapeHtml(gKey)}">${tileOptionsHtml(null, true, '— 整天選景點 —')}</select>
+                  <button class="btn-wood-opt" data-day-apply="${escapeHtml(gKey)}" type="button">整天套用</button>
+                </div>
+              </div>
+              <div class="imp-date-cards">
+                ${indices.map((idx) => renderCardHtml(staged[idx], idx)).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        listHtml = staged.map((item, idx) => renderCardHtml(item, idx)).join('');
+      }
+
+      const aiEligibleCount = staged.filter((s) => s.checked && s.photoUrl && pwPhotoUrlRe.test(s.photoUrl)).length;
+      const prevScroll = stagingWrap.querySelector('.imp-item-list')?.scrollTop || 0;
 
       stagingWrap.innerHTML = `
         <div class="imp-staging-bar">
@@ -10986,52 +12111,68 @@ class UIController {
             <button id="imp-apply-tile" class="btn-wood-opt" type="button">一鍵套用景點</button>
             <button id="imp-clear-draft" class="btn-wood-opt" type="button">清空暫存</button>
           </div>
+          <div class="imp-pillar-controls">
+            <button id="imp-ai-run-btn" class="btn-sub" type="button" ${canFetchAlbum && aiEligibleCount > 0 ? '' : 'disabled'}>✨ AI 看圖辨地點＋出題</button>
+            <button id="imp-local-exif-btn" class="btn-wood-opt" type="button">📂 選原圖／ZIP 補 GPS</button>
+            <input id="imp-local-exif-input" type="file" accept="image/*,.zip,application/zip,application/x-zip-compressed" multiple hidden />
+            <button id="imp-group-toggle" class="btn-wood-opt ${groupByDate ? 'is-active' : ''}" type="button">📅 依日期分群：${groupByDate ? '開' : '關'}</button>
+          </div>
+          <div id="imp-ai-progress" class="imp-ai-progress" hidden></div>
         </div>
         ${showGpsTip ? `
           <div class="imp-gps-tip">
-            💡 此分享連結未包含照片 GPS 位置（Google 相簿預設會隱藏分享相簿的地點）。若想自動辨識每張照片地點，請在 Google 相簿開啟該相簿右上角「⋮ → 選項 → 分享相片位置資訊」後重新讀取，或直接在下方各卡選擇景點。
+            💡 分享連結未附 GPS 時，有三招可快速完成：1. 點「✨ AI 看圖辨地點＋出題」自動看畫面；2. 點「📂 選原圖／ZIP 補 GPS」（純瀏覽器本機解析、不上傳原圖）；3. 用下方「依日期分群」一次整天套用景點。
           </div>
         ` : ''}
         <div class="imp-item-list">
-          ${staged.map((item, idx) => `
-            <div class="imp-item-card" data-imp-idx="${idx}">
-              <div class="imp-item-head">
-                <input class="imp-item-check" type="checkbox" data-f="checked" ${item.checked ? 'checked' : ''} />
-                ${item.thumbUrl ? `<img class="imp-item-thumb" src="${escapeHtml(item.thumbUrl)}" data-lb-url="${escapeHtml(item.photoUrl)}" alt="照片 ${idx + 1}" referrerpolicy="no-referrer" loading="lazy" />` : ''}
-                <div class="imp-item-head-meta">
-                  <select class="form-inp ${Number.isInteger(item.tileId) ? '' : 'is-unset'}" data-f="tileId">${tileOptionsHtml(item.tileId, true)}</select>
-                  <input class="form-inp" data-f="q" maxlength="240" value="${escapeHtml(item.q)}" placeholder="題目內容（必填）" />
-                </div>
-              </div>
-              <div class="imp-meta-row">
-                ${item.takenDate ? `<span class="imp-pill">📅 ${escapeHtml(item.takenDate)}</span>` : ''}
-                ${renderLocationBadge(item)}
-              </div>
-              <div class="imp-tpl-row">
-                <button class="imp-tpl-btn" data-tpl="clothes" type="button">👕 衣服顏色</button>
-                ${item.takenDate ? `<button class="imp-tpl-btn" data-tpl="date" type="button">📅 什麼時候</button>` : ''}
-                <button class="imp-tpl-btn" data-tpl="activity" type="button">📍 當時在做什麼</button>
-              </div>
-              <div class="imp-item-grid">
-                <input class="form-inp" data-f="a" maxlength="120" value="${escapeHtml(item.a)}" placeholder="選項 A 正解（必填）" />
-                <input class="form-inp" data-f="b" maxlength="120" value="${escapeHtml(item.b)}" placeholder="選項 B 干擾（必填）" />
-                <input class="form-inp" data-f="c" maxlength="120" value="${escapeHtml(item.c)}" placeholder="選項 C（選填）" />
-                <input class="form-inp" data-f="fact" maxlength="260" value="${escapeHtml(item.fact)}" placeholder="小知識／回憶說明（選填）" />
-              </div>
-            </div>
-          `).join('')}
+          ${listHtml}
         </div>
         <div class="inline-btns" style="margin-top:8px">
           <button id="imp-submit-btn" class="btn-yes" type="button" style="width:100%">一次匯入已勾選（${checkedCount} 題）</button>
         </div>
-        <p class="sub-hint">單次最多批次匯入 20 題；出題時選項會自動隨機洗牌。</p>
+        <p class="sub-hint">單次最多批次匯入 20 題；出題時選項會自動隨機洗牌。單批 AI 最多處理前 12 張已勾選照片。</p>
       `;
+
+      const nextList = stagingWrap.querySelector('.imp-item-list');
+      if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
 
       const updateCountLabel = () => {
         const cnt = staged.filter((s) => s.checked).length;
         const submitBtn = document.getElementById('imp-submit-btn');
         if (submitBtn) submitBtn.textContent = `一次匯入已勾選（${cnt} 題）`;
       };
+
+      stagingWrap.querySelectorAll('[data-day-apply]').forEach((btn) => {
+        btn.onclick = () => {
+          const gKey = btn.dataset.dayApply;
+          const groupEl = btn.closest('.imp-date-group');
+          const sel = groupEl?.querySelector('select[data-day-select]');
+          const rawVal = sel?.value || '';
+          if (rawVal === '') {
+            this.showToast('請先選擇這一天的景點');
+            return;
+          }
+          const nextTid = Number(rawVal);
+          const nextTile = this.game.state.tiles[nextTid];
+          if (!nextTile) return;
+          let count = 0;
+          staged.forEach((s) => {
+            const key = s.takenDate || '未標註日期';
+            if (key !== gKey) return;
+            s.tileId = nextTid;
+            s.locationSource = 'day_bulk';
+            s.locationLabel = nextTile.shortName;
+            s.distanceKm = null;
+            if (isAutoDefaultQ(s.q)) {
+              s.q = buildDefaultQ(nextTid, s.takenDate);
+            }
+            count += 1;
+          });
+          syncDraft();
+          renderStaging();
+          this.showToast(`已將 ${gKey}（${count} 張）套用為「${nextTile.shortName}」`);
+        };
+      });
 
       stagingWrap.querySelectorAll('.imp-item-card').forEach((card) => {
         const idx = Number(card.dataset.impIdx);
@@ -11045,6 +12186,11 @@ class UIController {
               const rawVal = el.value;
               const nextTid = rawVal === '' ? null : Number(rawVal);
               staged[idx].tileId = Number.isInteger(nextTid) ? nextTid : null;
+              staged[idx].locationSource = Number.isInteger(staged[idx].tileId) ? 'manual' : 'none';
+              staged[idx].locationLabel = Number.isInteger(staged[idx].tileId)
+                ? (this.game.state.tiles[staged[idx].tileId]?.shortName || '')
+                : '';
+              staged[idx].distanceKm = null;
               el.classList.toggle('is-unset', !Number.isInteger(staged[idx].tileId));
               if (isAutoDefaultQ(staged[idx].q)) {
                 staged[idx].q = buildDefaultQ(staged[idx].tileId, staged[idx].takenDate);
@@ -11058,7 +12204,26 @@ class UIController {
           };
           el.addEventListener(field === 'checked' || field === 'tileId' ? 'change' : 'input', onChange);
         });
-        card.querySelectorAll('.imp-tpl-btn').forEach((btn) => {
+
+        card.querySelector('[data-ai-card]')?.addEventListener('click', () => {
+          const item = staged[idx];
+          const aiQs = Array.isArray(item.aiQuestions) ? item.aiQuestions : [];
+          if (aiQs.length > 1) {
+            item.aiQIndex = ((Number.isInteger(item.aiQIndex) ? item.aiQIndex : 0) + 1) % aiQs.length;
+            applyQuestionObjToItem(item, aiQs[item.aiQIndex]);
+            syncDraft();
+            renderStaging();
+            this.showToast(`已切換至 AI 題目 ${item.aiQIndex + 1}/${aiQs.length}`);
+          } else {
+            runAiForIndices([idx], { forceRegen: aiQs.length === 1, statusPrefix: 'AI 出題中' });
+          }
+        });
+
+        card.querySelector('[data-ai-regen]')?.addEventListener('click', () => {
+          runAiForIndices([idx], { forceRegen: true, statusPrefix: 'AI 重新出題' });
+        });
+
+        card.querySelectorAll('.imp-tpl-btn[data-tpl]').forEach((btn) => {
           btn.onclick = () => {
             const tpl = btn.dataset.tpl;
             const item = staged[idx];
@@ -11075,9 +12240,10 @@ class UIController {
                 item.a = dObj.correct;
                 item.b = dObj.wrong1;
                 item.c = dObj.wrong2;
+                item.d = '';
                 item.fact = `拍攝於 ${item.takenDate}！`;
               }
-              ['q', 'a', 'b', 'c', 'fact'].forEach((k) => {
+              ['q', 'a', 'b', 'c', 'd', 'fact'].forEach((k) => {
                 const inp = card.querySelector(`[data-f="${k}"]`);
                 if (inp) inp.value = item[k] || '';
               });
@@ -11101,6 +12267,65 @@ class UIController {
         }
       });
 
+      document.getElementById('imp-ai-run-btn')?.addEventListener('click', () => {
+        const checkedEligible = [];
+        staged.forEach((s, idx) => {
+          if (s.checked && s.photoUrl && pwPhotoUrlRe.test(s.photoUrl)) checkedEligible.push(idx);
+        });
+        const pendingFirst = checkedEligible.filter((i) => !Array.isArray(staged[i].aiQuestions) || staged[i].aiQuestions.length === 0);
+        const batch = (pendingFirst.length > 0 ? pendingFirst : checkedEligible).slice(0, 12);
+        runAiForIndices(batch, { forceRegen: pendingFirst.length === 0, statusPrefix: 'AI 分析中' });
+      });
+
+      const localInput = document.getElementById('imp-local-exif-input');
+      document.getElementById('imp-local-exif-btn')?.addEventListener('click', () => {
+        localInput?.click();
+      });
+      localInput?.addEventListener('change', async () => {
+        if (!localInput.files || localInput.files.length === 0) return;
+        const progressEl = document.getElementById('imp-ai-progress');
+        if (progressEl) {
+          progressEl.hidden = false;
+          progressEl.textContent = '📂 正在本機讀取原圖／ZIP GPS 資訊（不會上傳原圖）…';
+        }
+        try {
+          const parsedLocal = await readLocalFilesAndZips(localInput.files);
+          const { matchedCount, updates } = matchLocalExifToStagedPhotos(
+            parsedLocal.records,
+            staged,
+            this.game.state.tiles
+          );
+          updates.forEach((upd, sIdx) => {
+            const item = staged[sIdx];
+            if (!item) return;
+            item.tileId = upd.tileId;
+            item.distanceKm = upd.distanceKm;
+            item.locationSource = upd.locationSource;
+            item.locationLabel = upd.locationLabel;
+            if (upd.takenDate && !item.takenDate) item.takenDate = upd.takenDate;
+            if (isAutoDefaultQ(item.q)) {
+              item.q = buildDefaultQ(item.tileId, item.takenDate);
+            }
+          });
+          syncDraft();
+          renderStaging();
+          const summary = `掃描 ${parsedLocal.totalImages} 張本機照片（${parsedLocal.withGps} 張含 GPS），配對 ${matchedCount} 張！`;
+          const progAfter = document.getElementById('imp-ai-progress');
+          if (progAfter) { progAfter.hidden = false; progAfter.textContent = `📍 ${summary}`; }
+          this.showToast(summary);
+        } catch (_) {
+          this.showToast('讀取本機照片或 ZIP 失敗，請確認檔案格式');
+        } finally {
+          localInput.value = '';
+        }
+      });
+
+      document.getElementById('imp-group-toggle')?.addEventListener('click', () => {
+        groupByDate = !groupByDate;
+        syncDraft();
+        renderStaging();
+      });
+
       document.getElementById('imp-check-all')?.addEventListener('click', () => {
         staged.forEach((s) => { s.checked = true; });
         syncDraft();
@@ -11118,6 +12343,9 @@ class UIController {
         suggestedTileId = nextTid;
         staged.forEach((s) => {
           s.tileId = nextTid;
+          s.locationSource = 'day_bulk';
+          s.locationLabel = nextTile.shortName;
+          s.distanceKm = null;
           if (isAutoDefaultQ(s.q)) {
             s.q = buildDefaultQ(nextTid, s.takenDate);
           }
@@ -11158,6 +12386,7 @@ class UIController {
           const a = (s.a || '').trim();
           const b = (s.b || '').trim();
           const c = (s.c || '').trim();
+          const d = (s.d || '').trim();
           const fact = (s.fact || '').trim();
           const photoUrl = (s.photoUrl || '').trim();
           if (!q || !a || !b) {
@@ -11168,10 +12397,11 @@ class UIController {
             this.showToast(`第 ${i + 1} 題的照片連結僅支援 https://`);
             return;
           }
+          const options = [a, b, c, d].filter(Boolean);
           items.push({
             tileId: tid,
             q,
-            options: c ? [a, b, c] : [a, b],
+            options,
             answer: 0,
             ...(fact ? { fact } : {}),
             photoUrl
@@ -11252,6 +12482,7 @@ class UIController {
           checked: i < 20,
           tileId,
           takenDate,
+          takenAtMs: typeof p.takenAtMs === 'number' ? p.takenAtMs : null,
           locationSource: p.locationSource || (Number.isInteger(tileId) ? 'album_title' : 'none'),
           locationLabel: p.locationLabel || '',
           distanceKm: typeof p.distanceKm === 'number' ? p.distanceKm : null,
@@ -11261,16 +12492,23 @@ class UIController {
           a: '',
           b: '',
           c: '',
-          fact: ''
+          d: '',
+          fact: '',
+          aiQuestions: [],
+          aiQIndex: 0,
+          aiReason: '',
+          aiConfidence: '',
+          aiSummary: ''
         };
       });
+      groupByDate = staged.some((s) => Boolean(s.takenDate));
       syncDraft();
       renderStaging();
       const locCnt = staged.filter((s) => Number.isInteger(s.tileId)).length;
       if (locCnt > 0) {
         this.showToast(`已讀出 ${staged.length} 張照片（自動定位 ${locCnt} 張）！`);
       } else {
-        this.showToast(`已讀出 ${staged.length} 張照片，未偵測到地點，請為各張選擇景點`);
+        this.showToast(`已讀出 ${staged.length} 張照片，可用 AI 看圖、原圖/ZIP 補 GPS 或按日期整天套用`);
       }
     });
 
@@ -11296,6 +12534,7 @@ class UIController {
             checked: parsed.length < 20,
             tileId: Number.isInteger(matchedTid) ? matchedTid : null,
             takenDate: '',
+            takenAtMs: null,
             locationSource: Number.isInteger(matchedTid) ? 'text_match' : 'none',
             locationLabel: Number.isInteger(matchedTid) ? (this.game.state.tiles[matchedTid]?.shortName || '') : '',
             distanceKm: null,
@@ -11305,13 +12544,20 @@ class UIController {
             a: cols[3] || '',
             b: cols[4] || '',
             c: cols[5] || '',
-            fact: cols[6] || ''
+            d: '',
+            fact: cols[6] || '',
+            aiQuestions: [],
+            aiQIndex: 0,
+            aiReason: '',
+            aiConfidence: '',
+            aiSummary: ''
           });
         } else if (/^https:\/\/.+/i.test(line)) {
           parsed.push({
             checked: parsed.length < 20,
             tileId: null,
             takenDate: '',
+            takenAtMs: null,
             locationSource: 'none',
             locationLabel: '',
             distanceKm: null,
@@ -11321,7 +12567,13 @@ class UIController {
             a: '',
             b: '',
             c: '',
-            fact: ''
+            d: '',
+            fact: '',
+            aiQuestions: [],
+            aiQIndex: 0,
+            aiReason: '',
+            aiConfidence: '',
+            aiSummary: ''
           });
         } else {
           skipped += 1;
@@ -11335,6 +12587,7 @@ class UIController {
       suggestedTileId = parsed.find((p) => Number.isInteger(p.tileId))?.tileId ?? null;
       fromAlbumFetch = false;
       staged = parsed;
+      groupByDate = false;
       syncDraft();
       renderStaging();
       this.showToast(`已解析 ${parsed.length} 筆待匯入題目`);
