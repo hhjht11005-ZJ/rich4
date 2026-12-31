@@ -1,0 +1,26 @@
+{
+  "name": "台灣地圖大富翁 — 廖老師 vs 冰冰",
+  "short_name": "台灣大富翁",
+  "description": "廖老師（水泥灰 Honda Civic 11 代，順時針）vs 冰冰（黑色 150 摩托車，逆時針），36 格環島景點大富翁。",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1E6F9F",
+  "theme_color": "#2F90BF",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "/assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

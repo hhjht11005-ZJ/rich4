@@ -54,6 +54,34 @@ function getTaipeiYearMonthLabel(dateKey) {
   return { seasonId: `${y}-${String(m).padStart(2, '0')}`, seasonName: `${y} 年 ${m} 月賽季` };
 }
 
+function formatTaipeiShortTime(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Taipei',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(date);
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return `${map.month}/${map.day} ${map.hour}:${map.minute}`;
+}
+
+function stampNewLogs(gs, rev, at, actorRole) {
+  if (!Array.isArray(gs?.state?.logs)) return;
+  for (const entry of gs.state.logs) {
+    if (entry && typeof entry === 'object' && typeof entry.rev !== 'number') {
+      entry.rev = rev;
+      entry.at = at;
+      if (entry.text && (entry.text.startsWith('台灣時間換日！') || entry.text.startsWith('換日！') || entry.text.startsWith('賽季結算！'))) {
+        entry.actorRole = 'system';
+      } else {
+        entry.actorRole = actorRole;
+      }
+    }
+  }
+}
+
 function sanitizeUrl(raw) {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim();
@@ -315,6 +343,9 @@ function redactPublicLogs(logs) {
       type: typeof entry?.type === 'string' ? entry.type : 'info',
       text: typeof entry?.text === 'string' ? entry.text : ''
     };
+    if (typeof entry?.rev === 'number' && Number.isFinite(entry.rev)) safe.rev = entry.rev;
+    if (typeof entry?.at === 'string' && entry.at) safe.at = entry.at.slice(0, 20);
+    if (['liao', 'bingbing', 'system'].includes(entry?.actorRole)) safe.actorRole = entry.actorRole;
     if (safe.type === 'date') {
       const okFormat = safe.text.startsWith('【同格約會') && safe.text.includes('完成同格約會互動');
       if (!okFormat) {
@@ -323,6 +354,23 @@ function redactPublicLogs(logs) {
     }
     return safe;
   });
+}
+
+function sanitizeRolloverSummary(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    rev: Number(raw.rev || 0),
+    day: Number(raw.day || 1),
+    dateString: typeof raw.dateString === 'string' ? raw.dateString.slice(0, 20) : '',
+    dividends: Array.isArray(raw.dividends) ? [Number(raw.dividends[0] || 0), Number(raw.dividends[1] || 0)] : [0, 0],
+    grandRevenue: Array.isArray(raw.grandRevenue) ? [Number(raw.grandRevenue[0] || 0), Number(raw.grandRevenue[1] || 0)] : [0, 0],
+    museumItems: Array.isArray(raw.museumItems)
+      ? [Array.isArray(raw.museumItems[0]) ? raw.museumItems[0].slice(0, 8) : [], Array.isArray(raw.museumItems[1]) ? raw.museumItems[1].slice(0, 8) : []]
+      : [[], []],
+    prevPriceIndex: Number(raw.prevPriceIndex || 1),
+    newPriceIndex: Number(raw.newPriceIndex || 1),
+    seasonSummary: raw.seasonSummary && typeof raw.seasonSummary === 'object' ? deepClone(raw.seasonSummary) : null
+  };
 }
 
 function buildPublicMatchDoc(gs, accountMeta, meta) {
@@ -368,6 +416,7 @@ function buildPublicMatchDoc(gs, accountMeta, meta) {
     grandBuildings: deepClone(s.grandBuildings || {}),
     players: deepClone(s.players),
     logs: redactPublicLogs(s.logs),
+    lastRolloverSummary: sanitizeRolloverSummary(s.lastRolloverSummary),
     account: buildPublicAccountView(accountMeta),
     collection: {
       charactersMet: Array.isArray(s.collection?.charactersMet) ? [...s.collection.charactersMet] : [],
@@ -562,7 +611,7 @@ export function createApp({
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'"
+      "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'"
     );
     next();
   });
@@ -708,6 +757,20 @@ export function createApp({
 
         const { activeQuizState, activeDateState } = extractActivePrivateStates(gs);
         const nextRev = (match.revision || 0) + 1;
+        if (rollCheck.dayInfo?.newDayTriggered) {
+          gs.state.lastRolloverSummary = {
+            rev: nextRev,
+            day: rollCheck.dayInfo.day,
+            dateString: rollCheck.dayInfo.dateString,
+            dividends: rollCheck.dayInfo.dividends,
+            grandRevenue: rollCheck.dayInfo.grandRevenue,
+            museumItems: rollCheck.dayInfo.museumItems,
+            prevPriceIndex: rollCheck.dayInfo.prevPriceIndex,
+            newPriceIndex: rollCheck.dayInfo.newPriceIndex,
+            seasonSummary: rollCheck.dayInfo.seasonSummary || null
+          };
+        }
+        stampNewLogs(gs, nextRev, formatTaipeiShortTime(now), 'system');
         const nextMatch = buildPublicMatchDoc(gs, accountMeta, {
           revision: nextRev,
           taipeiDateKey: gs.state.taipeiDateKey,
@@ -1372,6 +1435,32 @@ export function createApp({
         }
 
         const nextRev = (match.revision || 0) + 1;
+        if (extra.dayInfo?.newDayTriggered) {
+          gs.state.lastRolloverSummary = {
+            rev: nextRev,
+            day: extra.dayInfo.day,
+            dateString: extra.dayInfo.dateString,
+            dividends: extra.dayInfo.dividends,
+            grandRevenue: extra.dayInfo.grandRevenue,
+            museumItems: extra.dayInfo.museumItems,
+            prevPriceIndex: extra.dayInfo.prevPriceIndex,
+            newPriceIndex: extra.dayInfo.newPriceIndex,
+            seasonSummary: extra.dayInfo.seasonSummary || null
+          };
+        }
+        if (type === 'dateChoose' && extra.dateResult && dateMemories[0] && typeof dateMemories[0].rev !== 'number') {
+          dateMemories[0].rev = nextRev;
+        }
+        const systemTypes = new Set([
+          'claimLiao',
+          'requestBingbing',
+          'approveBingbing',
+          'rejectBingbing',
+          'revokeBingbing',
+          'seasonReset'
+        ]);
+        stampNewLogs(gs, nextRev, formatTaipeiShortTime(now), systemTypes.has(type) ? 'system' : viewerRole);
+
         const nextMatch = buildPublicMatchDoc(gs, accountMeta, {
           revision: nextRev,
           taipeiDateKey: gs.state.taipeiDateKey || todayKey,
@@ -1429,6 +1518,15 @@ export function createApp({
   app.use('/css', express.static(path.join(__dirname, 'css')));
   app.use('/js', express.static(path.join(__dirname, 'js')));
   app.use('/assets', express.static(path.join(__dirname, 'assets')));
+  app.get('/manifest.webmanifest', (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.type('application/manifest+json').sendFile(path.join(__dirname, 'manifest.webmanifest'));
+  });
+  app.get('/sw.js', (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.set('Service-Worker-Allowed', '/');
+    res.type('application/javascript; charset=utf-8').sendFile(path.join(__dirname, 'sw.js'));
+  });
   app.get(['/', '/index.html'], (_req, res) => {
     res.set('Cache-Control', 'no-cache');
     res.type('html').send(onlineIndexHtml);

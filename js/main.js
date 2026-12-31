@@ -112,9 +112,33 @@ async function boot() {
   });
   window.__RICH4_DEBUG__ = dbg;
 
-  // 若先前在待決事件／購地／答題期間重新整理，立即恢復原流程（P0 #2）
+  // 捕捉 Android/Chrome 原生「加入主畫面」安裝提示
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window.__RICH4_PWA_PROMPT__ = e;
+    window.dispatchEvent(new CustomEvent('rich4:pwa-available'));
+  });
+  window.addEventListener('appinstalled', () => {
+    window.__RICH4_PWA_PROMPT__ = null;
+    window.dispatchEvent(new CustomEvent('rich4:pwa-installed'));
+  });
+
+  // 僅於正式線上後端（HTTPS 或 localhost）註冊 Service Worker
+  if (
+    'serviceWorker' in navigator &&
+    window.__RICH4_ONLINE_BACKEND__ &&
+    (location.protocol === 'https:' || location.hostname === 'localhost')
+  ) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
+      console.warn('SW registration skipped:', err);
+    });
+  }
+
+  // 若先前在待決事件／購地／答題期間重新整理，立即恢復原流程（P0 #2）；否則檢查是否有上線戰報
   if (activeGame.state.pendingTurn && (!onlineSession.isOnlineMode() || activeGame.canActiveRoleAct())) {
     ui.resumePendingTurn();
+  } else if (onlineSession.isOnlineMode()) {
+    ui.maybeShowOnlineCatchUpReport();
   }
 }
 

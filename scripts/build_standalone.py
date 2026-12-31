@@ -72,6 +72,10 @@ def main() -> None:
     html_src = (REPO_DIR / "index.html").read_text(encoding="utf-8")
     css_src = (REPO_DIR / "css" / "styles.css").read_text(encoding="utf-8")
 
+    # Strip PWA absolute links from standalone single-file HTML (avoids file:// 404/CORS)
+    html_src = re.sub(r'\s*<link\s+rel="manifest"[^>]*/>\s*', '\n', html_src)
+    html_src = re.sub(r'\s*<link\s+rel="apple-touch-icon"[^>]*/>\s*', '\n', html_src)
+
     # Replace external CSS link with inline <style>
     html_src = re.sub(
         r'<link\s+rel="stylesheet"\s+href="css/styles\.css"\s*/?>',

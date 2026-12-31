@@ -3,9 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>台灣地圖大富翁（1998 大富翁4 草版）</title>
-  <meta name="description" content="廖老師（水泥灰 Honda Civic 11 代，順時針）vs 冰冰（黑色 150 摩托車，逆時針），36 格環島景點大富翁4風格草版。" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f90bf'/%3E%3Crect x='6' y='6' width='52' height='52' rx='10' fill='%23fbf3dc' stroke='%236b3f1d' stroke-width='4'/%3E%3Ctext x='32' y='43' font-size='32' text-anchor='middle' font-family='sans-serif' font-weight='900' fill='%23d92b2b'%3E%E5%8F%B0%3C/text%3E%3C/svg%3E" />
+  <title>台灣地圖大富翁 — 廖老師 vs 冰冰</title>
+  <meta name="description" content="廖老師（水泥灰 Honda Civic 11 代，順時針）vs 冰冰（黑色 150 摩托車，逆時針），36 格環島景點大富翁。" />
+  <meta name="theme-color" content="#2F90BF" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="台灣大富翁" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f90bf'/%3E%3Crect x='6' y='6' width='52' height='52' rx='10' fill='%23fbf3dc' stroke='%236b3f1d' stroke-width='4'/%3E%3Ctext x='32' y='43' font-size='32' text-anchor='middle' font-family='sans-serif' font-weight='900' fill='%23d92b2b'%3E%E5%8F%B0%3C/text%3E%3C/svg%3E" />
   <style>
 /* 1998《大富翁4》台灣地圖大富翁 — 復古羊皮紙與木框 UI 設計系統（Phase 1 v2）
  * color_logic 嚴格分工：
@@ -2148,6 +2153,139 @@ body {
     font-size: 11.8px;
   }
 }
+
+/* ── 上線戰報 Modal ── */
+.report-delta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.report-delta-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--wood-trim);
+  background: linear-gradient(180deg, #fffdf5 0%, #f5e6be 100%);
+}
+
+.report-delta-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-dark);
+}
+
+.report-delta-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid #3d210c;
+  flex-shrink: 0;
+}
+
+.report-delta-cash {
+  margin-top: 3px;
+  font-size: 15px;
+  font-weight: 900;
+  color: #3d210c;
+}
+
+.report-delta-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b4321;
+}
+
+.report-delta-pos {
+  color: #1f7a3e;
+  font-weight: 800;
+}
+
+.report-delta-neg {
+  color: #b52b27;
+  font-weight: 800;
+}
+
+.report-highlight {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid #c99212;
+  background: linear-gradient(180deg, #fff7d4 0%, #fde69c 100%);
+  font-size: 12px;
+  line-height: 1.45;
+  color: #3d210c;
+}
+
+.report-highlight.is-date {
+  border-color: #c85c7e;
+  background: linear-gradient(180deg, #fff0f4 0%, #fcdbe5 100%);
+}
+
+.report-timeline {
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.report-log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 253, 245, 0.85);
+  border: 1px solid rgba(107, 63, 29, 0.25);
+  font-size: 11.8px;
+  line-height: 1.38;
+  color: #3d210c;
+}
+
+.report-log-time {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: #7c542e;
+  background: #f0dfb4;
+  padding: 1px 5px;
+  border-radius: 5px;
+  margin-top: 1px;
+}
+
+.report-turn-banner {
+  margin-top: 9px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+  border: 2px solid var(--wood-dark);
+}
+
+.report-turn-banner.is-mine {
+  background: #fff0b3;
+  color: #8f1c1c;
+}
+
+.report-turn-banner.is-wait {
+  background: #e9f2f7;
+  color: #255a78;
+}
+
+.pwa-steps {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-dark);
+}
+
 
 
 
@@ -5863,6 +6001,26 @@ class GameState {
 
 const MODE_PREF_KEY = 'taiwan_rich4_mode_pref_v1';
 const REDUCED_MOTION_KEY = 'taiwan_rich4_reduced_motion_v1';
+const ONLINE_SEEN_KEY = 'taiwan_rich4_online_seen_v1';
+
+function readSeenMap() {
+  try {
+    const raw = localStorage.getItem(ONLINE_SEEN_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writeSeenMap(map) {
+  try {
+    localStorage.setItem(ONLINE_SEEN_KEY, JSON.stringify(map));
+  } catch (_) {
+    // ignore
+  }
+}
 
 function makeActionId() {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
@@ -5903,6 +6061,8 @@ class OnlineSessionManager {
     this.lastAuthHint = null;
     this.syncStatus = 'offline'; // 'offline' | 'connecting' | 'live' | 'polling' | 'error'
     this.lastRevision = 0;
+    this.lastCatchUpReport = null;
+    this._wasHidden = false;
 
     this._authEpoch = 0;
     this._lastAuthUid = '';
@@ -5996,6 +6156,7 @@ class OnlineSessionManager {
     this.pendingClaimName = '';
     this.pendingClaimEmail = '';
     this.lastRevision = 0;
+    this.lastCatchUpReport = null;
     this._lastAuthUid = nextUid;
     this._clearDocSubscription();
 
@@ -6166,8 +6327,16 @@ class OnlineSessionManager {
 
   _handleVisibility() {
     this._reconcileSyncTransport();
-    if (!document.hidden && this.mode === 'online' && this.backendAvailable) {
-      this.refreshState();
+    if (document.hidden) {
+      this._wasHidden = true;
+      return;
+    }
+    const returned = this._wasHidden;
+    this._wasHidden = false;
+    if (this.mode === 'online' && this.backendAvailable) {
+      this.refreshState().then(() => {
+        if (returned) this._emitSync({ source: 'visibility', changed: true });
+      });
     }
   }
 
@@ -6447,10 +6616,89 @@ class OnlineSessionManager {
         pendingClaimName: data.pendingClaimName || '',
         pendingClaimEmail: data.pendingClaimEmail || ''
       });
+      this.markCatchUpSeen();
       return data;
     } catch (_) {
       return { ok: false, code: 'network_error', error: '連線暫時不穩，請重新同步後再試。' };
     }
+  }
+
+  markCatchUpSeen() {
+    if (!this.isOnlineMode()) return;
+    if (this.viewerRole !== 'liao' && this.viewerRole !== 'bingbing') return;
+    const st = this.onlineGame.state;
+    const rev = Number(st.revision || this.lastRevision || 0);
+    if (!rev) return;
+    const map = readSeenMap();
+    map[this.viewerRole] = {
+      rev,
+      day: Number(st.day || 1),
+      money: [Number(st.players?.[0]?.money || 0), Number(st.players?.[1]?.money || 0)],
+      netWorth: [this.onlineGame.getNetWorth(0), this.onlineGame.getNetWorth(1)],
+      updatedAt: Date.now()
+    };
+    writeSeenMap(map);
+  }
+
+  getCatchUpReport() {
+    if (!this.isOnlineMode()) return null;
+    if (this.viewerRole !== 'liao' && this.viewerRole !== 'bingbing') return null;
+    const st = this.onlineGame.state;
+    const curRev = Number(st.revision || this.lastRevision || 0);
+    if (!curRev) return null;
+
+    const map = readSeenMap();
+    const seen = map[this.viewerRole];
+    if (!seen || typeof seen.rev !== 'number') {
+      // 首次進入正式局：靜默建立基準點，不彈空白戰報
+      this.markCatchUpSeen();
+      return null;
+    }
+    if (curRev <= seen.rev) return null;
+
+    const missedLogs = (Array.isArray(st.logs) ? st.logs : [])
+      .filter((entry) => entry && typeof entry.rev === 'number' && entry.rev > seen.rev && entry.actorRole !== this.viewerRole)
+      .slice(0, 12)
+      .reverse();
+
+    const rollover =
+      st.lastRolloverSummary && Number(st.lastRolloverSummary.rev || 0) > seen.rev
+        ? st.lastRolloverSummary
+        : null;
+
+    const newDateMemories = (Array.isArray(st.collection?.dateMemories) ? st.collection.dateMemories : [])
+      .filter((dm) => dm && typeof dm.rev === 'number' && dm.rev > seen.rev)
+      .slice(0, 3);
+
+    if (missedLogs.length === 0 && !rollover && newDateMemories.length === 0) {
+      this.markCatchUpSeen();
+      return null;
+    }
+
+    const curMoney = [Number(st.players?.[0]?.money || 0), Number(st.players?.[1]?.money || 0)];
+    const curNW = [this.onlineGame.getNetWorth(0), this.onlineGame.getNetWorth(1)];
+    const prevMoney = Array.isArray(seen.money) ? seen.money : curMoney;
+    const prevNW = Array.isArray(seen.netWorth) ? seen.netWorth : curNW;
+
+    const report = {
+      fromRev: seen.rev,
+      toRev: curRev,
+      day: Number(st.day || 1),
+      dateString: this.onlineGame.currentDateString,
+      missedLogs,
+      rollover,
+      newDateMemories,
+      currentMoney: curMoney,
+      currentNetWorth: curNW,
+      deltas: {
+        money: [curMoney[0] - Number(prevMoney[0] || 0), curMoney[1] - Number(prevMoney[1] || 0)],
+        netWorth: [curNW[0] - Number(prevNW[0] || 0), curNW[1] - Number(prevNW[1] || 0)]
+      },
+      isMyTurn: this.onlineGame.canActiveRoleAct(),
+      rollsLeft: Number(this.onlineGame.activePlayer?.rollsLeft || 0)
+    };
+    this.lastCatchUpReport = report;
+    return report;
   }
 }
 
@@ -8342,7 +8590,9 @@ class UIController {
         if (!this.isBusy) {
           this.renderer.syncPlayerVisualsImmediate();
           this.updateHUD();
-          if (switchedToMyTurn) {
+          if (source === 'visibility' && !this.game.state.pendingTurn && !this.el.modalBackdrop.classList.contains('open')) {
+            this.maybeShowOnlineCatchUpReport();
+          } else if (switchedToMyTurn) {
             this.showToast('輪到你了！請擲骰前進～');
           } else if (
             source === 'live' &&
@@ -10100,6 +10350,7 @@ class UIController {
     const rm = Boolean(this.game.state.settings?.reducedMotion);
     const muted = audioFx.muted;
     const bgmOn = audioFx.bgmEnabled;
+    const showPwaBtn = !this.isStandaloneDisplayMode() && location.protocol !== 'file:';
     this.el.modalBackdrop.classList.add('open');
     this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
@@ -10118,6 +10369,7 @@ class UIController {
           <button class="btn-wood-opt" id="mm-bgm">${bgmOn ? '音樂：開啟' : '音樂：關閉'}</button>
           <button class="btn-wood-opt" id="mm-mute">${muted ? '音效：靜音中' : '音效：開啟'}</button>
           <button class="btn-wood-opt" id="mm-attr" style="grid-column: 1 / -1">36 格環島景點表</button>
+          ${showPwaBtn ? `<button class="btn-wood-opt" id="mm-pwa" style="grid-column: 1 / -1">📲 加入手機主畫面（全螢幕）</button>` : ''}
         </div>
       </div>
       <div class="wood-actions">
@@ -10130,6 +10382,7 @@ class UIController {
     document.getElementById('mm-log').onclick = () => this.openLogModal();
     document.getElementById('mm-sea').onclick = () => this.openSeasonModal();
     document.getElementById('mm-attr').onclick = () => this.openAttractionsModal();
+    document.getElementById('mm-pwa')?.addEventListener('click', () => this.triggerPwaInstall());
     document.getElementById('mm-motion').onclick = () => {
       if (this.isOnline()) this.online.setLocalReducedMotion(!rm);
       else this.game.setReducedMotion(!rm);
@@ -10471,6 +10724,7 @@ class UIController {
           </div>
 
           <p class="sub-hint">線上正式局與本機試玩完全隔離；訪客僅可觀看棋盤公開進度，無法擲骰、重置或查看私人約會明信片與自訂回憶題。</p>
+          ${!this.isStandaloneDisplayMode() && location.protocol !== 'file:' ? `<div class="inline-btns"><button class="btn-wood-opt" id="acc-pwa" type="button">📲 加入手機主畫面（全螢幕遊玩）</button></div>` : ''}
         </div>
         <div class="wood-actions">
           <button class="btn-yes" id="acc-close" type="button">完成</button>
@@ -10479,6 +10733,7 @@ class UIController {
 
       document.getElementById('mode-online')?.addEventListener('click', () => { this.online.switchMode('online'); this.openAccountModal(); });
       document.getElementById('mode-local')?.addEventListener('click', () => { this.online.switchMode('local'); this.openAccountModal(); });
+      document.getElementById('acc-pwa')?.addEventListener('click', () => this.triggerPwaInstall());
       document.getElementById('acc-signin')?.addEventListener('click', async () => {
         const res = await this.online.signIn();
         if (res.redirected) return;
@@ -10666,6 +10921,7 @@ class UIController {
   }
 
   openLogModal() {
+    const canReplayReport = Boolean(this.isOnline() && this.online?.lastCatchUpReport);
     const items = this.game.state.logs
       .map((l) => `<div class="log-item log-${escapeHtml(l.type || 'info')}"><span class="log-day">D${l.day}</span> ${escapeHtml(l.text)}</div>`)
       .join('');
@@ -10678,10 +10934,176 @@ class UIController {
         </div>
         <div class="wood-body log-list">${items}</div>
         <div class="wood-actions">
+          ${canReplayReport ? `<button class="btn-sub" data-val="report">查看上次上線戰報</button>` : ''}
           <button class="btn-yes" data-val="close">關閉</button>
         </div>
       `
+    }).then((val) => {
+      if (val === 'report' && this.online?.lastCatchUpReport) {
+        this.openOnlineCatchUpModal(this.online.lastCatchUpReport);
+      }
     });
+  }
+
+  isStandaloneDisplayMode() {
+    return Boolean(
+      (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator?.standalone
+    );
+  }
+
+  async triggerPwaInstall() {
+    const promptEvt = window.__RICH4_PWA_PROMPT__;
+    if (promptEvt && typeof promptEvt.prompt === 'function') {
+      try {
+        promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        window.__RICH4_PWA_PROMPT__ = null;
+        if (choice?.outcome === 'accepted') {
+          this.showToast('已加入主畫面，下次可直接全螢幕啟動！');
+          this.closeModal();
+          return;
+        }
+      } catch (_) {
+        window.__RICH4_PWA_PROMPT__ = null;
+      }
+    }
+    this.openPwaInstallGuideModal();
+  }
+
+  openPwaInstallGuideModal() {
+    this.showModal({
+      dismissable: true,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-gold">全螢幕遊玩</span>
+          <h3>加入手機主畫面</h3>
+        </div>
+        <div class="wood-body">
+          <p>將「台灣地圖大富翁」加到桌面，每次點開直接全螢幕環島、不會被網址列遮住：</p>
+          <div class="private-slot" style="margin-top:8px">
+            <strong>iPhone / iPad（Safari）</strong>
+            <ol class="pwa-steps">
+              <li>點擊下方「分享」按鈕（方框箭頭圖示）。</li>
+              <li>滑動選擇「加入主畫面」→ 右上角點「新增」。</li>
+            </ol>
+          </div>
+          <div class="private-slot" style="margin-top:8px">
+            <strong>Android（Chrome）</strong>
+            <ol class="pwa-steps">
+              <li>點擊右上角「⋮」選單按鈕。</li>
+              <li>選擇「安裝應用程式」或「加到主畫面」。</li>
+            </ol>
+          </div>
+        </div>
+        <div class="wood-actions">
+          <button class="btn-yes" data-val="ok">我知道了</button>
+        </div>
+      `
+    });
+  }
+
+  maybeShowOnlineCatchUpReport() {
+    if (!this.isOnline() || this.isBusy || this.game.state.pendingTurn) return false;
+    if (this.el.modalBackdrop.classList.contains('open')) return false;
+    const report = this.online.getCatchUpReport();
+    if (!report) return false;
+    this.openOnlineCatchUpModal(report);
+    return true;
+  }
+
+  async openOnlineCatchUpModal(report) {
+    if (!report) return;
+    const fmtDelta = (val) => {
+      const n = Math.round(Number(val || 0));
+      if (n === 0) return '<span class="report-delta-sub">持平</span>';
+      const cls = n > 0 ? 'report-delta-pos' : 'report-delta-neg';
+      const sign = n > 0 ? '+' : '-';
+      return `<span class="${cls}">${sign}$${Math.abs(n).toLocaleString()}</span>`;
+    };
+
+    const deltaCards = [0, 1]
+      .map((i) => {
+        const p = this.game.state.players[i];
+        return `
+          <div class="report-delta-card">
+            <div class="report-delta-head">
+              <span class="report-delta-dot" style="background:${p.color}"></span>
+              <span>${escapeHtml(p.name)}</span>
+            </div>
+            <div class="report-delta-cash">$${Number(report.currentMoney?.[i] ?? p.money).toLocaleString()}</div>
+            <div class="report-delta-sub">現金 ${fmtDelta(report.deltas?.money?.[i])}</div>
+            <div class="report-delta-sub">總資產 $${Number(report.currentNetWorth?.[i] ?? this.game.getNetWorth(i)).toLocaleString()}（${fmtDelta(report.deltas?.netWorth?.[i])}）</div>
+          </div>`;
+      })
+      .join('');
+
+    let rolloverHtml = '';
+    if (report.rollover) {
+      const r = report.rollover;
+      const div0 = Number(r.dividends?.[0] || 0);
+      const div1 = Number(r.dividends?.[1] || 0);
+      const gr0 = Number(r.grandRevenue?.[0] || 0);
+      const gr1 = Number(r.grandRevenue?.[1] || 0);
+      const m0 = Array.isArray(r.museumItems?.[0]) ? r.museumItems[0] : [];
+      const m1 = Array.isArray(r.museumItems?.[1]) ? r.museumItems[1] : [];
+      const itemParts = [];
+      if (m0.length) itemParts.push(`廖獲贈 ${escapeHtml(m0.join('、'))}`);
+      if (m1.length) itemParts.push(`冰獲贈 ${escapeHtml(m1.join('、'))}`);
+      rolloverHtml = `
+        <div class="report-highlight">
+          <strong>📅 第 ${Number(r.day || report.day)} 天換日結算（${escapeHtml(r.dateString || report.dateString)}）</strong><br/>
+          觀光股利：廖 +$${div0.toLocaleString()} ／ 冰 +$${div1.toLocaleString()}
+          ${gr0 || gr1 ? `<br/>地標營運：廖 +$${gr0.toLocaleString()} ／ 冰 +$${gr1.toLocaleString()}` : ''}
+          ${itemParts.length ? `<br/>博物館研發：${itemParts.join('、')}` : ''}
+          <br/>物價指數：×${Number(r.prevPriceIndex || 1).toFixed(1)} → ×${Number(r.newPriceIndex || 1).toFixed(1)}
+        </div>`;
+    }
+
+    let dateHtml = '';
+    if (Array.isArray(report.newDateMemories) && report.newDateMemories.length > 0) {
+      const dm = report.newDateMemories[0];
+      dateHtml = `
+        <div class="report-highlight is-date">
+          <strong>💕 最新同格約會明信片・${escapeHtml(dm.tileName || '環島景點')}</strong><br/>
+          ${escapeHtml(dm.outcomeTitle || '甜蜜約會完成')}：${escapeHtml(dm.desc || '')}
+        </div>`;
+    }
+
+    const logRows = (Array.isArray(report.missedLogs) ? report.missedLogs : [])
+      .map(
+        (l) => `
+          <div class="report-log-row">
+            <span class="report-log-time">${escapeHtml(l.at || `D${l.day || report.day}`)}</span>
+            <span>${escapeHtml(l.text || '')}</span>
+          </div>`
+      )
+      .join('');
+
+    const turnBanner = report.isMyTurn
+      ? `<div class="report-turn-banner is-mine">輪到你了！今日剩 ${report.rollsLeft} 次擲骰</div>`
+      : `<div class="report-turn-banner is-wait">目前輪到對手，可先巡視棋盤與動態</div>`;
+
+    await this.showModal({
+      dismissable: true,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-gold">離開期間戰報</span>
+          <h3>上線戰報・第 ${report.day} 天（${escapeHtml(report.dateString || '')}）</h3>
+        </div>
+        <div class="wood-body">
+          <div class="report-delta-grid">${deltaCards}</div>
+          ${rolloverHtml}
+          ${dateHtml}
+          ${logRows ? `<div class="report-timeline">${logRows}</div>` : '<p class="sub-hint">目前沒有其他動態紀錄。</p>'}
+          ${turnBanner}
+        </div>
+        <div class="wood-actions">
+          <button class="btn-yes" data-val="ok">${report.isMyTurn ? '輪到我了！開始回合' : '先看棋盤'}</button>
+        </div>
+      `
+    });
+    this.online?.markCatchUpSeen();
   }
 
   renderCurrentPendingStepOnly() {
@@ -10898,9 +11320,33 @@ async function boot() {
   });
   window.__RICH4_DEBUG__ = dbg;
 
-  // 若先前在待決事件／購地／答題期間重新整理，立即恢復原流程（P0 #2）
+  // 捕捉 Android/Chrome 原生「加入主畫面」安裝提示
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window.__RICH4_PWA_PROMPT__ = e;
+    window.dispatchEvent(new CustomEvent('rich4:pwa-available'));
+  });
+  window.addEventListener('appinstalled', () => {
+    window.__RICH4_PWA_PROMPT__ = null;
+    window.dispatchEvent(new CustomEvent('rich4:pwa-installed'));
+  });
+
+  // 僅於正式線上後端（HTTPS 或 localhost）註冊 Service Worker
+  if (
+    'serviceWorker' in navigator &&
+    window.__RICH4_ONLINE_BACKEND__ &&
+    (location.protocol === 'https:' || location.hostname === 'localhost')
+  ) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
+      console.warn('SW registration skipped:', err);
+    });
+  }
+
+  // 若先前在待決事件／購地／答題期間重新整理，立即恢復原流程（P0 #2）；否則檢查是否有上線戰報
   if (activeGame.state.pendingTurn && (!onlineSession.isOnlineMode() || activeGame.canActiveRoleAct())) {
     ui.resumePendingTurn();
+  } else if (onlineSession.isOnlineMode()) {
+    ui.maybeShowOnlineCatchUpReport();
   }
 }
 

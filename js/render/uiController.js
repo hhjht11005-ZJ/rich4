@@ -88,7 +88,9 @@ export class UIController {
         if (!this.isBusy) {
           this.renderer.syncPlayerVisualsImmediate();
           this.updateHUD();
-          if (switchedToMyTurn) {
+          if (source === 'visibility' && !this.game.state.pendingTurn && !this.el.modalBackdrop.classList.contains('open')) {
+            this.maybeShowOnlineCatchUpReport();
+          } else if (switchedToMyTurn) {
             this.showToast('輪到你了！請擲骰前進～');
           } else if (
             source === 'live' &&
@@ -1846,6 +1848,7 @@ export class UIController {
     const rm = Boolean(this.game.state.settings?.reducedMotion);
     const muted = audioFx.muted;
     const bgmOn = audioFx.bgmEnabled;
+    const showPwaBtn = !this.isStandaloneDisplayMode() && location.protocol !== 'file:';
     this.el.modalBackdrop.classList.add('open');
     this.el.modalBackdrop.dataset.dismissable = 'true';
     this.el.modalBox.innerHTML = `
@@ -1864,6 +1867,7 @@ export class UIController {
           <button class="btn-wood-opt" id="mm-bgm">${bgmOn ? '音樂：開啟' : '音樂：關閉'}</button>
           <button class="btn-wood-opt" id="mm-mute">${muted ? '音效：靜音中' : '音效：開啟'}</button>
           <button class="btn-wood-opt" id="mm-attr" style="grid-column: 1 / -1">36 格環島景點表</button>
+          ${showPwaBtn ? `<button class="btn-wood-opt" id="mm-pwa" style="grid-column: 1 / -1">📲 加入手機主畫面（全螢幕）</button>` : ''}
         </div>
       </div>
       <div class="wood-actions">
@@ -1876,6 +1880,7 @@ export class UIController {
     document.getElementById('mm-log').onclick = () => this.openLogModal();
     document.getElementById('mm-sea').onclick = () => this.openSeasonModal();
     document.getElementById('mm-attr').onclick = () => this.openAttractionsModal();
+    document.getElementById('mm-pwa')?.addEventListener('click', () => this.triggerPwaInstall());
     document.getElementById('mm-motion').onclick = () => {
       if (this.isOnline()) this.online.setLocalReducedMotion(!rm);
       else this.game.setReducedMotion(!rm);
@@ -2217,6 +2222,7 @@ export class UIController {
           </div>
 
           <p class="sub-hint">線上正式局與本機試玩完全隔離；訪客僅可觀看棋盤公開進度，無法擲骰、重置或查看私人約會明信片與自訂回憶題。</p>
+          ${!this.isStandaloneDisplayMode() && location.protocol !== 'file:' ? `<div class="inline-btns"><button class="btn-wood-opt" id="acc-pwa" type="button">📲 加入手機主畫面（全螢幕遊玩）</button></div>` : ''}
         </div>
         <div class="wood-actions">
           <button class="btn-yes" id="acc-close" type="button">完成</button>
@@ -2225,6 +2231,7 @@ export class UIController {
 
       document.getElementById('mode-online')?.addEventListener('click', () => { this.online.switchMode('online'); this.openAccountModal(); });
       document.getElementById('mode-local')?.addEventListener('click', () => { this.online.switchMode('local'); this.openAccountModal(); });
+      document.getElementById('acc-pwa')?.addEventListener('click', () => this.triggerPwaInstall());
       document.getElementById('acc-signin')?.addEventListener('click', async () => {
         const res = await this.online.signIn();
         if (res.redirected) return;
@@ -2412,6 +2419,7 @@ export class UIController {
   }
 
   openLogModal() {
+    const canReplayReport = Boolean(this.isOnline() && this.online?.lastCatchUpReport);
     const items = this.game.state.logs
       .map((l) => `<div class="log-item log-${escapeHtml(l.type || 'info')}"><span class="log-day">D${l.day}</span> ${escapeHtml(l.text)}</div>`)
       .join('');
@@ -2424,10 +2432,176 @@ export class UIController {
         </div>
         <div class="wood-body log-list">${items}</div>
         <div class="wood-actions">
+          ${canReplayReport ? `<button class="btn-sub" data-val="report">查看上次上線戰報</button>` : ''}
           <button class="btn-yes" data-val="close">關閉</button>
         </div>
       `
+    }).then((val) => {
+      if (val === 'report' && this.online?.lastCatchUpReport) {
+        this.openOnlineCatchUpModal(this.online.lastCatchUpReport);
+      }
     });
+  }
+
+  isStandaloneDisplayMode() {
+    return Boolean(
+      (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator?.standalone
+    );
+  }
+
+  async triggerPwaInstall() {
+    const promptEvt = window.__RICH4_PWA_PROMPT__;
+    if (promptEvt && typeof promptEvt.prompt === 'function') {
+      try {
+        promptEvt.prompt();
+        const choice = await promptEvt.userChoice;
+        window.__RICH4_PWA_PROMPT__ = null;
+        if (choice?.outcome === 'accepted') {
+          this.showToast('已加入主畫面，下次可直接全螢幕啟動！');
+          this.closeModal();
+          return;
+        }
+      } catch (_) {
+        window.__RICH4_PWA_PROMPT__ = null;
+      }
+    }
+    this.openPwaInstallGuideModal();
+  }
+
+  openPwaInstallGuideModal() {
+    this.showModal({
+      dismissable: true,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-gold">全螢幕遊玩</span>
+          <h3>加入手機主畫面</h3>
+        </div>
+        <div class="wood-body">
+          <p>將「台灣地圖大富翁」加到桌面，每次點開直接全螢幕環島、不會被網址列遮住：</p>
+          <div class="private-slot" style="margin-top:8px">
+            <strong>iPhone / iPad（Safari）</strong>
+            <ol class="pwa-steps">
+              <li>點擊下方「分享」按鈕（方框箭頭圖示）。</li>
+              <li>滑動選擇「加入主畫面」→ 右上角點「新增」。</li>
+            </ol>
+          </div>
+          <div class="private-slot" style="margin-top:8px">
+            <strong>Android（Chrome）</strong>
+            <ol class="pwa-steps">
+              <li>點擊右上角「⋮」選單按鈕。</li>
+              <li>選擇「安裝應用程式」或「加到主畫面」。</li>
+            </ol>
+          </div>
+        </div>
+        <div class="wood-actions">
+          <button class="btn-yes" data-val="ok">我知道了</button>
+        </div>
+      `
+    });
+  }
+
+  maybeShowOnlineCatchUpReport() {
+    if (!this.isOnline() || this.isBusy || this.game.state.pendingTurn) return false;
+    if (this.el.modalBackdrop.classList.contains('open')) return false;
+    const report = this.online.getCatchUpReport();
+    if (!report) return false;
+    this.openOnlineCatchUpModal(report);
+    return true;
+  }
+
+  async openOnlineCatchUpModal(report) {
+    if (!report) return;
+    const fmtDelta = (val) => {
+      const n = Math.round(Number(val || 0));
+      if (n === 0) return '<span class="report-delta-sub">持平</span>';
+      const cls = n > 0 ? 'report-delta-pos' : 'report-delta-neg';
+      const sign = n > 0 ? '+' : '-';
+      return `<span class="${cls}">${sign}$${Math.abs(n).toLocaleString()}</span>`;
+    };
+
+    const deltaCards = [0, 1]
+      .map((i) => {
+        const p = this.game.state.players[i];
+        return `
+          <div class="report-delta-card">
+            <div class="report-delta-head">
+              <span class="report-delta-dot" style="background:${p.color}"></span>
+              <span>${escapeHtml(p.name)}</span>
+            </div>
+            <div class="report-delta-cash">$${Number(report.currentMoney?.[i] ?? p.money).toLocaleString()}</div>
+            <div class="report-delta-sub">現金 ${fmtDelta(report.deltas?.money?.[i])}</div>
+            <div class="report-delta-sub">總資產 $${Number(report.currentNetWorth?.[i] ?? this.game.getNetWorth(i)).toLocaleString()}（${fmtDelta(report.deltas?.netWorth?.[i])}）</div>
+          </div>`;
+      })
+      .join('');
+
+    let rolloverHtml = '';
+    if (report.rollover) {
+      const r = report.rollover;
+      const div0 = Number(r.dividends?.[0] || 0);
+      const div1 = Number(r.dividends?.[1] || 0);
+      const gr0 = Number(r.grandRevenue?.[0] || 0);
+      const gr1 = Number(r.grandRevenue?.[1] || 0);
+      const m0 = Array.isArray(r.museumItems?.[0]) ? r.museumItems[0] : [];
+      const m1 = Array.isArray(r.museumItems?.[1]) ? r.museumItems[1] : [];
+      const itemParts = [];
+      if (m0.length) itemParts.push(`廖獲贈 ${escapeHtml(m0.join('、'))}`);
+      if (m1.length) itemParts.push(`冰獲贈 ${escapeHtml(m1.join('、'))}`);
+      rolloverHtml = `
+        <div class="report-highlight">
+          <strong>📅 第 ${Number(r.day || report.day)} 天換日結算（${escapeHtml(r.dateString || report.dateString)}）</strong><br/>
+          觀光股利：廖 +$${div0.toLocaleString()} ／ 冰 +$${div1.toLocaleString()}
+          ${gr0 || gr1 ? `<br/>地標營運：廖 +$${gr0.toLocaleString()} ／ 冰 +$${gr1.toLocaleString()}` : ''}
+          ${itemParts.length ? `<br/>博物館研發：${itemParts.join('、')}` : ''}
+          <br/>物價指數：×${Number(r.prevPriceIndex || 1).toFixed(1)} → ×${Number(r.newPriceIndex || 1).toFixed(1)}
+        </div>`;
+    }
+
+    let dateHtml = '';
+    if (Array.isArray(report.newDateMemories) && report.newDateMemories.length > 0) {
+      const dm = report.newDateMemories[0];
+      dateHtml = `
+        <div class="report-highlight is-date">
+          <strong>💕 最新同格約會明信片・${escapeHtml(dm.tileName || '環島景點')}</strong><br/>
+          ${escapeHtml(dm.outcomeTitle || '甜蜜約會完成')}：${escapeHtml(dm.desc || '')}
+        </div>`;
+    }
+
+    const logRows = (Array.isArray(report.missedLogs) ? report.missedLogs : [])
+      .map(
+        (l) => `
+          <div class="report-log-row">
+            <span class="report-log-time">${escapeHtml(l.at || `D${l.day || report.day}`)}</span>
+            <span>${escapeHtml(l.text || '')}</span>
+          </div>`
+      )
+      .join('');
+
+    const turnBanner = report.isMyTurn
+      ? `<div class="report-turn-banner is-mine">輪到你了！今日剩 ${report.rollsLeft} 次擲骰</div>`
+      : `<div class="report-turn-banner is-wait">目前輪到對手，可先巡視棋盤與動態</div>`;
+
+    await this.showModal({
+      dismissable: true,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-gold">離開期間戰報</span>
+          <h3>上線戰報・第 ${report.day} 天（${escapeHtml(report.dateString || '')}）</h3>
+        </div>
+        <div class="wood-body">
+          <div class="report-delta-grid">${deltaCards}</div>
+          ${rolloverHtml}
+          ${dateHtml}
+          ${logRows ? `<div class="report-timeline">${logRows}</div>` : '<p class="sub-hint">目前沒有其他動態紀錄。</p>'}
+          ${turnBanner}
+        </div>
+        <div class="wood-actions">
+          <button class="btn-yes" data-val="ok">${report.isMyTurn ? '輪到我了！開始回合' : '先看棋盤'}</button>
+        </div>
+      `
+    });
+    this.online?.markCatchUpSeen();
   }
 
   renderCurrentPendingStepOnly() {

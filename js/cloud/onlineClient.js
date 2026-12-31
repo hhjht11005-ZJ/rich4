@@ -10,6 +10,26 @@ import { GameState } from '../engine/gameState.js';
 
 const MODE_PREF_KEY = 'taiwan_rich4_mode_pref_v1';
 const REDUCED_MOTION_KEY = 'taiwan_rich4_reduced_motion_v1';
+const ONLINE_SEEN_KEY = 'taiwan_rich4_online_seen_v1';
+
+function readSeenMap() {
+  try {
+    const raw = localStorage.getItem(ONLINE_SEEN_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writeSeenMap(map) {
+  try {
+    localStorage.setItem(ONLINE_SEEN_KEY, JSON.stringify(map));
+  } catch (_) {
+    // ignore
+  }
+}
 
 function makeActionId() {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
@@ -51,6 +71,8 @@ export class OnlineSessionManager {
     this.lastAuthHint = null;
     this.syncStatus = 'offline'; // 'offline' | 'connecting' | 'live' | 'polling' | 'error'
     this.lastRevision = 0;
+    this.lastCatchUpReport = null;
+    this._wasHidden = false;
 
     this._authEpoch = 0;
     this._lastAuthUid = '';
@@ -144,6 +166,7 @@ export class OnlineSessionManager {
     this.pendingClaimName = '';
     this.pendingClaimEmail = '';
     this.lastRevision = 0;
+    this.lastCatchUpReport = null;
     this._lastAuthUid = nextUid;
     this._clearDocSubscription();
 
@@ -314,8 +337,16 @@ export class OnlineSessionManager {
 
   _handleVisibility() {
     this._reconcileSyncTransport();
-    if (!document.hidden && this.mode === 'online' && this.backendAvailable) {
-      this.refreshState();
+    if (document.hidden) {
+      this._wasHidden = true;
+      return;
+    }
+    const returned = this._wasHidden;
+    this._wasHidden = false;
+    if (this.mode === 'online' && this.backendAvailable) {
+      this.refreshState().then(() => {
+        if (returned) this._emitSync({ source: 'visibility', changed: true });
+      });
     }
   }
 
@@ -595,9 +626,88 @@ export class OnlineSessionManager {
         pendingClaimName: data.pendingClaimName || '',
         pendingClaimEmail: data.pendingClaimEmail || ''
       });
+      this.markCatchUpSeen();
       return data;
     } catch (_) {
       return { ok: false, code: 'network_error', error: '連線暫時不穩，請重新同步後再試。' };
     }
+  }
+
+  markCatchUpSeen() {
+    if (!this.isOnlineMode()) return;
+    if (this.viewerRole !== 'liao' && this.viewerRole !== 'bingbing') return;
+    const st = this.onlineGame.state;
+    const rev = Number(st.revision || this.lastRevision || 0);
+    if (!rev) return;
+    const map = readSeenMap();
+    map[this.viewerRole] = {
+      rev,
+      day: Number(st.day || 1),
+      money: [Number(st.players?.[0]?.money || 0), Number(st.players?.[1]?.money || 0)],
+      netWorth: [this.onlineGame.getNetWorth(0), this.onlineGame.getNetWorth(1)],
+      updatedAt: Date.now()
+    };
+    writeSeenMap(map);
+  }
+
+  getCatchUpReport() {
+    if (!this.isOnlineMode()) return null;
+    if (this.viewerRole !== 'liao' && this.viewerRole !== 'bingbing') return null;
+    const st = this.onlineGame.state;
+    const curRev = Number(st.revision || this.lastRevision || 0);
+    if (!curRev) return null;
+
+    const map = readSeenMap();
+    const seen = map[this.viewerRole];
+    if (!seen || typeof seen.rev !== 'number') {
+      // 首次進入正式局：靜默建立基準點，不彈空白戰報
+      this.markCatchUpSeen();
+      return null;
+    }
+    if (curRev <= seen.rev) return null;
+
+    const missedLogs = (Array.isArray(st.logs) ? st.logs : [])
+      .filter((entry) => entry && typeof entry.rev === 'number' && entry.rev > seen.rev && entry.actorRole !== this.viewerRole)
+      .slice(0, 12)
+      .reverse();
+
+    const rollover =
+      st.lastRolloverSummary && Number(st.lastRolloverSummary.rev || 0) > seen.rev
+        ? st.lastRolloverSummary
+        : null;
+
+    const newDateMemories = (Array.isArray(st.collection?.dateMemories) ? st.collection.dateMemories : [])
+      .filter((dm) => dm && typeof dm.rev === 'number' && dm.rev > seen.rev)
+      .slice(0, 3);
+
+    if (missedLogs.length === 0 && !rollover && newDateMemories.length === 0) {
+      this.markCatchUpSeen();
+      return null;
+    }
+
+    const curMoney = [Number(st.players?.[0]?.money || 0), Number(st.players?.[1]?.money || 0)];
+    const curNW = [this.onlineGame.getNetWorth(0), this.onlineGame.getNetWorth(1)];
+    const prevMoney = Array.isArray(seen.money) ? seen.money : curMoney;
+    const prevNW = Array.isArray(seen.netWorth) ? seen.netWorth : curNW;
+
+    const report = {
+      fromRev: seen.rev,
+      toRev: curRev,
+      day: Number(st.day || 1),
+      dateString: this.onlineGame.currentDateString,
+      missedLogs,
+      rollover,
+      newDateMemories,
+      currentMoney: curMoney,
+      currentNetWorth: curNW,
+      deltas: {
+        money: [curMoney[0] - Number(prevMoney[0] || 0), curMoney[1] - Number(prevMoney[1] || 0)],
+        netWorth: [curNW[0] - Number(prevNW[0] || 0), curNW[1] - Number(prevNW[1] || 0)]
+      },
+      isMyTurn: this.onlineGame.canActiveRoleAct(),
+      rollsLeft: Number(this.onlineGame.activePlayer?.rollsLeft || 0)
+    };
+    this.lastCatchUpReport = report;
+    return report;
   }
 }
