@@ -719,7 +719,7 @@ function validateGooglePhotosAlbumUrl(raw) {
     return parsed.toString();
   }
   if (host === 'photos.google.com') {
-    if (!parsed.pathname.startsWith('/share/') && !parsed.pathname.startsWith('/u/')) {
+    if (!parsed.pathname.startsWith('/share/') && !/^\/u\/\d+\/share\//.test(parsed.pathname)) {
       throw makeHttpError(400, '僅支援 Google 相簿公開分享網址（/share/ 或 photos.app.goo.gl）。', 'bad_album_url');
     }
     return parsed.toString();
@@ -779,8 +779,9 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
         redirect: 'manual',
         credentials: 'omit',
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; TaiwanRich4AlbumReader/1.0)',
-          Accept: 'text/html,application/xhtml+xml'
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
         },
         signal: ctrl.signal
       });
@@ -804,6 +805,13 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
       } catch (_) {
         throw makeHttpError(400, '相簿連結轉址網址無效。', 'bad_album_url');
       }
+      if (new URL(resolved).hostname.toLowerCase() === 'accounts.google.com') {
+        throw makeHttpError(
+          422,
+          '此相簿需要登入才能查看，請先在 Google 相簿開啟「連結分享」後再試，或改用下方方法 B 手動貼上網址。',
+          'album_private'
+        );
+      }
       currentUrl = validateGooglePhotosAlbumUrl(resolved);
       continue;
     }
@@ -820,15 +828,17 @@ async function fetchAndParseGooglePhotosAlbum(rawUrl, fetchFn = globalThis.fetch
 
   const html = await readBodyCapped(resp, ALBUM_MAX_BYTES);
   const ogMatch = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
-    || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+    || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)
+    || html.match(/<title>([^<]+)<\/title>/i);
   const rawTitle = ogMatch ? decodeHtmlEntities(ogMatch[1]) : '';
   const albumTitle = rawTitle.replace(/\s*[-–—]\s*(Google Photos|Google 相簿)\s*$/i, '').trim().slice(0, 120);
 
+  const normalizedHtml = html.replace(/\\\//g, '/');
   const seen = new Set();
   const baseUrls = [];
   const collect = (re) => {
     let m;
-    while ((m = re.exec(html)) !== null) {
+    while ((m = re.exec(normalizedHtml)) !== null) {
       const candidate = m[0].split('=')[0].replace(/\\u003d/gi, '').replace(/\\+$/, '');
       if (/^https:\/\/lh3\.googleusercontent\.com\/(a|a-)\//i.test(candidate)) continue;
       if (seen.has(candidate)) continue;
@@ -905,6 +915,19 @@ export function createApp({
   const actionIpLimiter = createBoundedLimiter({ max: 120, windowMs: 60 * 1000, maxKeys: 500 });
   const actionUidLimiter = createBoundedLimiter({ max: 90, windowMs: 60 * 1000, maxKeys: 200 });
   const albumParseLimiter = createBoundedLimiter({ max: 12, windowMs: 5 * 60 * 1000, maxKeys: 100 });
+  const albumParseIpLimiter = createBoundedLimiter({ max: 15, windowMs: 5 * 60 * 1000, maxKeys: 300 });
+  const albumParseGlobalLimiter = createBoundedLimiter({ max: 60, windowMs: 5 * 60 * 1000, maxKeys: 1 });
+
+  function applyPublicAlbumCors(req, res) {
+    const origin = req.headers.origin;
+    if (origin === 'https://hhjht11005-zj.github.io') {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Max-Age', '600');
+    }
+  }
 
   async function verifyOptionalAuth(req, { checkRevoked = true } = {}) {
     const header = req.headers.authorization || '';
@@ -1134,25 +1157,21 @@ export function createApp({
     }
   });
 
+  app.options('/api/online/photos/parse-album', (req, res) => {
+    applyPublicAlbumCors(req, res);
+    res.status(204).end();
+  });
+
   app.post('/api/online/photos/parse-album', actionIpLimiter.middleware, async (req, res) => {
+    applyPublicAlbumCors(req, res);
     try {
-      const decoded = await verifyOptionalAuth(req, { checkRevoked: true });
-      if (!decoded || !decoded.uid) {
-        throw makeHttpError(401, '請先使用 Google 帳號登入後再匯入相簿。', 'auth_required');
-      }
-      if (!isVerifiedGoogleToken(decoded)) {
-        throw makeHttpError(403, '必須使用已驗證信箱的 Google 帳號登入。', 'google_verified_required');
-      }
-      if (!albumParseLimiter.check(decoded.uid)) {
+      const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+      if (!albumParseGlobalLimiter.check('global') || !albumParseIpLimiter.check(clientIp)) {
         throw makeHttpError(429, '相簿讀取過於頻繁，請稍後再試。', 'rate_limited');
       }
-
-      const sSnap = await secretsRef.get();
-      const secretsDoc = sSnap.exists ? sSnap.data() : {};
-      const accountMeta = secretsDoc.accountMeta || createInitialAccountMeta();
-      const viewerRole = getViewerRole(decoded.uid, accountMeta);
-      if (viewerRole !== 'liao' && viewerRole !== 'bingbing') {
-        throw makeHttpError(403, '僅限廖老師與已核准的冰冰帳號匯入旅遊相簿。', 'couple_only');
+      const decoded = await verifyOptionalAuth(req, { checkRevoked: true });
+      if (decoded?.uid && !albumParseLimiter.check(decoded.uid)) {
+        throw makeHttpError(429, '相簿讀取過於頻繁，請稍後再試。', 'rate_limited');
       }
 
       if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {

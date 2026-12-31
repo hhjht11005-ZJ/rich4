@@ -11,6 +11,8 @@ import { GameState } from '../engine/gameState.js';
 const MODE_PREF_KEY = 'taiwan_rich4_mode_pref_v1';
 const REDUCED_MOTION_KEY = 'taiwan_rich4_reduced_motion_v1';
 const ONLINE_SEEN_KEY = 'taiwan_rich4_online_seen_v1';
+const GITHUB_PAGES_ORIGIN = 'https://hhjht11005-zj.github.io';
+const PUBLIC_ALBUM_PARSE_ENDPOINT = 'https://taiwan-rich4-game.cloud.run/api/online/photos/parse-album';
 
 function readSeenMap() {
   try {
@@ -747,32 +749,38 @@ export class OnlineSessionManager {
     }
   }
 
+  canParseGooglePhotosAlbum() {
+    if (this.backendAvailable) return true;
+    try {
+      return typeof location !== 'undefined' && location.origin === GITHUB_PAGES_ORIGIN;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async parseGooglePhotosAlbum(albumUrl) {
-    if (!this.backendAvailable || !this.fb) {
-      return { ok: false, error: '相簿連結解析僅支援線上正式局，請改用下方手動貼上照片清單。' };
+    if (!this.canParseGooglePhotosAlbum()) {
+      return { ok: false, error: '離線單檔無法連線讀取分享連結，請用線上版網址或改用下方方法 B 手動貼上照片清單。' };
     }
-    if (!this.fbUser) {
-      return { ok: false, code: 'auth_required', error: '請先使用 Google 帳號登入後再匯入相簿。' };
-    }
+    const endpoint = this.backendAvailable ? '/api/online/photos/parse-album' : PUBLIC_ALBUM_PARSE_ENDPOINT;
+    const headers = { 'Content-Type': 'application/json' };
     const myEpoch = this._authEpoch;
-    const token = await this.fb.getCurrentIdToken();
-    if (myEpoch !== this._authEpoch) {
-      return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
-    }
-    if (!token) {
-      return { ok: false, code: 'auth_required', error: '登入憑證遺失，請重新登入 Google 帳號。' };
+    const useAuth = Boolean(this.backendAvailable && this.isOnlineMode() && this.fb && this.fbUser);
+    if (useAuth) {
+      const token = await this.fb.getCurrentIdToken();
+      if (myEpoch !== this._authEpoch) {
+        return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
+      }
+      if (token) headers.Authorization = `Bearer ${token}`;
     }
     try {
-      const resp = await fetch('/api/online/photos/parse-album', {
+      const resp = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers,
         body: JSON.stringify({ albumUrl })
       });
       const data = await resp.json();
-      if (myEpoch !== this._authEpoch) {
+      if (useAuth && myEpoch !== this._authEpoch) {
         return { ok: false, code: 'auth_changed', error: '帳號狀態已變更，請重新操作。' };
       }
       if (!resp.ok || !data.ok) {

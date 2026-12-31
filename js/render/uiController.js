@@ -51,6 +51,7 @@ export class UIController {
     this.isBusy = false;
     this.toastTimer = null;
     this._unsubGame = null;
+    this._importStagingDraft = null;
     this._lastTurnOwnerKey = `${this.game.state.mode}:${this.game.state.currentPlayer}:${Boolean(this.game.state.pendingTurn)}`;
 
     this.bindUI();
@@ -1625,6 +1626,7 @@ export class UIController {
    */
   openMemoriesModal(defaultTab = null) {
     const isGuest = this.game.isGuestView();
+    if (isGuest) this._importStagingDraft = null;
     const lands = this.game.state.tiles.filter((t) => t.type === 'land');
     const allCustomEntries = [];
     for (const t of lands) {
@@ -1847,6 +1849,7 @@ export class UIController {
 
   _renderAlbumImportTab(bodyEl, lands) {
     const isOnline = this.isOnline();
+    const canFetchAlbum = Boolean(this.online?.canParseGooglePhotosAlbum?.());
     const defaultTileId = lands[0]?.id ?? 1;
     const tileOptionsHtml = (selectedId) =>
       lands
@@ -1856,27 +1859,45 @@ export class UIController {
         )
         .join('');
 
-    let staged = [];
-    let albumLabel = '';
-    let suggestedTileId = defaultTileId;
+    const draft = this._importStagingDraft;
+    let staged = Array.isArray(draft?.staged) ? draft.staged : [];
+    let albumLabel = draft?.albumLabel || '';
+    let suggestedTileId = Number.isInteger(draft?.suggestedTileId) ? draft.suggestedTileId : defaultTileId;
+    const savedAlbumUrl = draft?.albumUrl || '';
+    const savedPasteText = draft?.pasteText || '';
+
+    const syncDraft = () => {
+      this._importStagingDraft = {
+        staged,
+        albumLabel,
+        suggestedTileId,
+        albumUrl: document.getElementById('imp-album-url')?.value ?? savedAlbumUrl,
+        pasteText: document.getElementById('imp-paste-area')?.value ?? savedPasteText
+      };
+    };
+
+    let fetchHint = '';
+    if (canFetchAlbum && isOnline) {
+      fetchHint = '請確認相簿已開啟「連結分享」（唯讀解析公開照片，不會要求相簿權限）。若讀取受限，可改用下方方法 B。';
+    } else if (canFetchAlbum && !isOnline) {
+      fetchHint = '試玩模式已開放讀取 Google 相簿公開分享連結！解析後的題目會儲存在本機試玩進度中，不會影響線上正式局。';
+    } else {
+      fetchHint = '離線單檔無法連線讀取分享連結；請用線上版網址（同機試玩也支援）或改用下方方法 B 手動貼上網址。';
+    }
 
     bodyEl.innerHTML = `
       <div class="imp-section">
         <div class="imp-section-title">方法 A：貼上 Google 相簿分享連結（唯讀讀取）</div>
         <div class="imp-url-row">
-          <input id="imp-album-url" class="form-inp" type="url" placeholder="https://photos.app.goo.gl/..." ${isOnline ? '' : 'disabled'} />
-          <button id="imp-fetch-btn" class="btn-sub" type="button" ${isOnline ? '' : 'disabled'}>讀取相簿照片</button>
+          <input id="imp-album-url" class="form-inp" type="url" value="${escapeHtml(savedAlbumUrl)}" placeholder="https://photos.app.goo.gl/..." ${canFetchAlbum ? '' : 'disabled'} />
+          <button id="imp-fetch-btn" class="btn-sub" type="button" ${canFetchAlbum ? '' : 'disabled'}>讀取相簿照片</button>
         </div>
-        <p class="sub-hint" style="margin-top:5px">
-          ${isOnline
-            ? '請確認相簿已開啟「連結分享」（唯讀解析公開照片，不會要求相簿權限）。若讀取受限，可改用下方方法 B。'
-            : '本機試玩模式不連線解析分享連結；請切換至「線上正式局」使用，或先用下方方法 B 手動貼上網址。'}
-        </p>
+        <p class="sub-hint" style="margin-top:5px">${fetchHint}</p>
       </div>
 
       <div class="imp-section">
         <div class="imp-section-title">方法 B：手動貼上照片網址／文字清單（線上與本機皆可用）</div>
-        <textarea id="imp-paste-area" class="imp-textarea" placeholder="每行貼一筆 https:// 照片網址&#10;或使用 | 分隔批次格式：&#10;九份老街|https://...|我們吃了什麼？|芋圓|豆花|愛玉|海景超美"></textarea>
+        <textarea id="imp-paste-area" class="imp-textarea" placeholder="每行貼一筆 https:// 照片網址&#10;或使用 | 分隔批次格式：&#10;九份老街|https://...|我們吃了什麼？|芋圓|豆花|愛玉|海景超美">${escapeHtml(savedPasteText)}</textarea>
         <div class="inline-btns">
           <button id="imp-parse-btn" class="btn-wood-opt" type="button">解析清單</button>
         </div>
@@ -1884,6 +1905,9 @@ export class UIController {
 
       <div id="imp-staging-wrap"></div>
     `;
+
+    document.getElementById('imp-album-url')?.addEventListener('input', syncDraft);
+    document.getElementById('imp-paste-area')?.addEventListener('input', syncDraft);
 
     const stagingWrap = document.getElementById('imp-staging-wrap');
 
@@ -1903,6 +1927,7 @@ export class UIController {
               ${tileOptionsHtml(suggestedTileId)}
             </select>
             <button id="imp-apply-tile" class="btn-wood-opt" type="button">一鍵套用景點</button>
+            <button id="imp-clear-draft" class="btn-wood-opt" type="button">清空暫存</button>
           </div>
         </div>
         <div class="imp-item-list">
@@ -1958,12 +1983,14 @@ export class UIController {
             } else {
               staged[idx][field] = el.value;
             }
+            syncDraft();
           };
           el.addEventListener(field === 'checked' || field === 'tileId' ? 'change' : 'input', onChange);
         });
         const thumb = card.querySelector('.imp-item-thumb');
         if (thumb) {
           thumb.onclick = () => {
+            syncDraft();
             const tile = this.game.state.tiles[staged[idx].tileId];
             this.openPhotoLightboxModal(thumb.dataset.lbUrl, tile?.shortName || '回憶照片', () => {
               this.openMemoriesModal('import');
@@ -1974,10 +2001,12 @@ export class UIController {
 
       document.getElementById('imp-check-all')?.addEventListener('click', () => {
         staged.forEach((s) => { s.checked = true; });
+        syncDraft();
         renderStaging();
       });
       document.getElementById('imp-check-none')?.addEventListener('click', () => {
         staged.forEach((s) => { s.checked = false; });
+        syncDraft();
         renderStaging();
       });
       document.getElementById('imp-apply-tile')?.addEventListener('click', () => {
@@ -1992,8 +2021,17 @@ export class UIController {
             s.q = `這張「${nextTile.shortName}」回憶照中，我們當時在做什麼？`;
           }
         });
+        syncDraft();
         renderStaging();
         this.showToast(`已全部套用景點：${nextTile.shortName}`);
+      });
+      document.getElementById('imp-clear-draft')?.addEventListener('click', () => {
+        staged = [];
+        albumLabel = '';
+        suggestedTileId = defaultTileId;
+        this._importStagingDraft = null;
+        renderStaging();
+        this.showToast('已清空暫存清單');
       });
 
       document.getElementById('imp-submit-btn')?.addEventListener('click', async () => {
@@ -2049,6 +2087,7 @@ export class UIController {
             this.showToast(res.error || '批次匯入失敗');
             return;
           }
+          this._importStagingDraft = null;
           this.showToast(`成功匯入 ${res.importedCount || items.length} 題線上專屬回憶題！`);
           this.openMemoriesModal('manage');
           return;
@@ -2056,6 +2095,7 @@ export class UIController {
 
         const added = this.game.batchAddCustomQuizzes(items);
         if (added > 0) {
+          this._importStagingDraft = null;
           this.showToast(`成功匯入 ${added} 題專屬回憶題！`);
           this.openMemoriesModal('manage');
         } else {
@@ -2068,12 +2108,18 @@ export class UIController {
       });
     };
 
+    if (staged.length > 0) renderStaging();
+
     document.getElementById('imp-fetch-btn')?.addEventListener('click', async () => {
       const urlInp = document.getElementById('imp-album-url');
       const fetchBtn = document.getElementById('imp-fetch-btn');
       const url = (urlInp?.value || '').trim();
       if (!url) {
         this.showToast('請先貼上 Google 相簿分享連結');
+        return;
+      }
+      if (!this.online?.parseGooglePhotosAlbum) {
+        this.showToast('目前無法讀取相簿連結，請改用下方方法 B 手動貼上');
         return;
       }
       if (fetchBtn) {
@@ -2103,6 +2149,7 @@ export class UIController {
         c: '',
         fact: ''
       }));
+      syncDraft();
       renderStaging();
       this.showToast(`已讀出 ${staged.length} 張照片！補上選項即可批次匯入`);
     });
@@ -2161,6 +2208,7 @@ export class UIController {
       albumLabel = skipped ? `手動清單（略過 ${skipped} 行）` : '手動清單';
       suggestedTileId = parsed[0].tileId;
       staged = parsed;
+      syncDraft();
       renderStaging();
       this.showToast(`已解析 ${parsed.length} 筆待匯入題目`);
     });
@@ -2794,8 +2842,8 @@ export class UIController {
         </div>
       `;
 
-      document.getElementById('mode-online')?.addEventListener('click', () => { this.online.switchMode('online'); this.openAccountModal(); });
-      document.getElementById('mode-local')?.addEventListener('click', () => { this.online.switchMode('local'); this.openAccountModal(); });
+      document.getElementById('mode-online')?.addEventListener('click', () => { this._importStagingDraft = null; this.online.switchMode('online'); this.openAccountModal(); });
+      document.getElementById('mode-local')?.addEventListener('click', () => { this._importStagingDraft = null; this.online.switchMode('local'); this.openAccountModal(); });
       document.getElementById('acc-pwa')?.addEventListener('click', () => this.triggerPwaInstall());
       document.getElementById('acc-signin')?.addEventListener('click', async () => {
         const res = await this.online.signIn();
@@ -2891,8 +2939,8 @@ export class UIController {
         <button class="btn-yes" id="acc-close">完成</button>
       </div>
     `;
-    document.getElementById('mode-online')?.addEventListener('click', () => { this.online.switchMode('online'); this.openAccountModal(); });
-    document.getElementById('mode-local')?.addEventListener('click', () => { this.online.switchMode('local'); this.openAccountModal(); });
+    document.getElementById('mode-online')?.addEventListener('click', () => { this._importStagingDraft = null; this.online.switchMode('online'); this.openAccountModal(); });
+    document.getElementById('mode-local')?.addEventListener('click', () => { this._importStagingDraft = null; this.online.switchMode('local'); this.openAccountModal(); });
     this.el.modalBox.querySelectorAll('[data-role]').forEach((b) => {
       b.onclick = () => {
         this.game.setAccountRole(b.dataset.role);
