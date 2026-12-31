@@ -53,20 +53,20 @@ export const PLAYERS_CONFIG = [
 
 export const BUILDING_STAGES = [
   { level: 0, name: '空地', costRatio: 0, tollMult: 0.25, desc: '尚未開發的黃金地皮' },
-  { level: 1, name: '紅磚小平房', costRatio: 0.45, tollMult: 0.55, desc: '台灣傳統紅磚古厝' },
-  { level: 2, name: '可愛透天厝', costRatio: 0.60, tollMult: 0.90, desc: '兩層樓溫馨騎樓透天' },
-  { level: 3, name: '商業百貨', costRatio: 0.80, tollMult: 1.35, desc: '三層樓熱鬧街角商場' },
-  { level: 4, name: '星級大飯店', costRatio: 1.05, tollMult: 1.90, desc: '頂樓泳池豪華度假飯店' },
-  { level: 5, name: '黃金摩天大樓', costRatio: 1.35, tollMult: 2.65, desc: '閃亮亮終極地標霸主' }
+  { level: 1, name: '紅磚小平房', costRatio: 0.40, tollMult: 0.60, desc: '台灣傳統紅磚古厝' },
+  { level: 2, name: '可愛透天厝', costRatio: 0.55, tollMult: 0.95, desc: '兩層樓溫馨騎樓透天' },
+  { level: 3, name: '商業百貨', costRatio: 0.70, tollMult: 1.40, desc: '三層樓熱鬧街角商場' },
+  { level: 4, name: '星級大飯店', costRatio: 0.90, tollMult: 1.95, desc: '頂樓泳池豪華度假飯店' },
+  { level: 5, name: '黃金摩天大樓', costRatio: 1.15, tollMult: 2.60, desc: '閃亮亮終極地標霸主' }
 ];
 
 export const FACTORY_CONFIG = {
-  costRatio: 0.85,
-  dailyDividendBase: 600,
-  tollBonusMult: 1.25,
+  costRatio: 1.0,
+  dailyDividendBase: 240,
+  tollBonusMult: 1.15,
   label: '觀光入股',
   shortLabel: '入股',
-  desc: '不佔建築空地！入股在地觀光商號，每日結算固定發放股利 $600 × 物價指數，並帶動過路費 +25%（可與升級建築或大型地標並存）！'
+  desc: '不佔建築空地！入股在地觀光商號，每日結算固定發放股利 $240 × 物價指數，並帶動過路費 +15%（可與升級建築或大型地標並存）！'
 };
 
 export const GRAND_BUILDINGS_CONFIG = {
@@ -79,8 +79,8 @@ export const GRAND_BUILDINGS_CONFIG = {
     maxLevel: 3,
     costRatio: 0.65,
     upgradeRatio: 0.45,
-    tollMults: [1.85, 2.45, 3.15],
-    dailyRevenueBase: 500,
+    tollMults: [1.60, 2.10, 2.65],
+    dailyRevenueBase: 260,
     quizBonusMult: 1.0,
     museumItemChances: [0, 0, 0],
     ownLandBonusBase: 0,
@@ -95,8 +95,8 @@ export const GRAND_BUILDINGS_CONFIG = {
     maxLevel: 3,
     costRatio: 0.60,
     upgradeRatio: 0.42,
-    tollMults: [1.45, 1.95, 2.50],
-    dailyRevenueBase: 250,
+    tollMults: [1.35, 1.75, 2.20],
+    dailyRevenueBase: 140,
     quizBonusMult: 1.5,
     museumItemChances: [0.45, 0.70, 0.95],
     ownLandBonusBase: 0,
@@ -111,11 +111,11 @@ export const GRAND_BUILDINGS_CONFIG = {
     maxLevel: 3,
     costRatio: 0.70,
     upgradeRatio: 0.48,
-    tollMults: [2.35, 3.10, 4.00],
-    dailyRevenueBase: 900,
+    tollMults: [2.00, 2.55, 3.20],
+    dailyRevenueBase: 440,
     quizBonusMult: 1.25,
     museumItemChances: [0, 0, 0],
-    ownLandBonusBase: 800,
+    ownLandBonusBase: 500,
     desc: '整合連續 3 格景點的終極地標！超高遊園套票過路費、豐厚每日營運收益，自己停靠還能領開園慶典獎金！'
   }
 };
@@ -136,7 +136,14 @@ export const SEASON_CONFIG = {
   localDayPolicy: '同機模式：雙人合計 6 回合自動換日',
   onlineDayPolicy: '線上正式局：台灣時間 (UTC+8) 每日各 3 次',
   daysPerSeason: 30,
-  priceIndices: [1.0, 1.2, 1.5, 1.8]
+  priceIndices: [1.0, 1.2, 1.4, 1.6]
+};
+
+export const CATCH_UP_CONFIG = {
+  minGapMoney: 5000,
+  maxNetWorthRatio: 0.78,
+  cashAmount: 1800,
+  xpBonus: 20
 };
 
 export const DATE_BOND_LEVELS = [

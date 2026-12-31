@@ -282,9 +282,9 @@ export const INITIAL_BOARD_TILES = [
     photoQuizSlot: { locked: true, note: '待接 Google 相簿真實旅遊照片題（僅雙人可見）' }
   },
   {
-    id: 28, name: '機會・旅途驚喜', shortName: '旅途驚喜', region: 'special', type: 'chance',
+    id: 28, name: '新聞・旅途挑戰', shortName: '旅途挑戰', region: 'special', type: 'news',
     x: 530, y: 350, hx: 530, hy: 350, price: 0, level: 0, isFactory: false, owner: null,
-    desc: '旅途中總有意想不到的驚喜，快抽一張機會卡吧！'
+    desc: '隨機遇到台灣土狗追趕、壞人炸彈或全台物價波動！'
   },
 
   // ── 29..32 中彰投（日月潭 → 台中公園湖心亭 → 逢甲夜市） ──
@@ -319,9 +319,9 @@ export const INITIAL_BOARD_TILES = [
     photoQuizSlot: { locked: true, note: '待接 Google 相簿真實旅遊照片題（僅雙人可見）' }
   },
   {
-    id: 32, name: '新聞・突發挑戰', shortName: '突發挑戰', region: 'special', type: 'news',
+    id: 32, name: '機會・西部福運', shortName: '西部福運', region: 'special', type: 'chance',
     x: 761, y: 227, hx: 761, hy: 227, price: 0, level: 0, isFactory: false, owner: null,
-    desc: '隨機遇到台灣土狗追趕、壞人炸彈或全台物價波動！'
+    desc: '路過轉角土地公廟求平安！抽出土地公或財神爺的機會祝福卡。'
   },
 
   // ── 33..35 新竹 → 桃園大溪 → 淡水老街回台北 ──

@@ -408,7 +408,9 @@ body {
   bottom: max(8px, env(safe-area-inset-bottom));
   z-index: 10;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
   padding: 0 8px;
   pointer-events: none;
 }
@@ -2065,6 +2067,89 @@ body {
   transform: translateY(1px);
 }
 
+/* ── 土地公落後追趕自願應援 ── */
+.catchup-bar {
+  pointer-events: auto;
+  display: flex;
+  justify-content: center;
+}
+
+.catchup-bar[hidden] {
+  display: none;
+}
+
+.btn-catchup {
+  min-height: 28px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 2px solid var(--wood-dark);
+  background: linear-gradient(180deg, #ffe588 0%, #f5b935 100%);
+  color: #3d210c;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-family: inherit;
+  box-shadow: 0 2px 0 var(--wood-dark), 0 4px 10px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-catchup:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 var(--wood-dark);
+}
+
+.catchup-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.catchup-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 10px 6px;
+  border-radius: 10px;
+  border: 2.2px solid var(--wood-dark);
+  background: linear-gradient(180deg, #fffdf4 0%, #f6e7bf 100%);
+  color: #3d210c;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 3px 0 rgba(61, 33, 12, 0.45);
+}
+
+.catchup-choice-btn strong {
+  font-size: 13px;
+}
+
+.catchup-choice-btn small {
+  font-size: 10.5px;
+  color: #6b4321;
+  font-weight: 700;
+}
+
+.catchup-choice-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(61, 33, 12, 0.45);
+}
+
+@media (max-width: 420px) {
+  .btn-catchup {
+    font-size: 10.8px;
+    padding: 3px 10px;
+  }
+  .catchup-choice-grid {
+    gap: 6px;
+  }
+  .catchup-choice-btn strong {
+    font-size: 11.8px;
+  }
+}
+
+
 
 
 </style>
@@ -2146,6 +2231,9 @@ body {
 
     <!-- 底部置中控制區 -->
     <footer id="hud-bottom">
+      <div id="catchup-bar" class="catchup-bar" hidden>
+        <button id="btn-catchup" class="btn-catchup" type="button">🏮 土地公應援（落後可自願領取）</button>
+      </div>
       <div class="control-dock">
         <span id="turn-tag" class="turn-tag" style="background:#1D6FE2">廖回合</span>
         <div class="dice-picker" role="group" aria-label="選擇骰子數量">
@@ -2455,9 +2543,9 @@ const INITIAL_BOARD_TILES = [
     photoQuizSlot: { locked: true, note: '待接 Google 相簿真實旅遊照片題（僅雙人可見）' }
   },
   {
-    id: 28, name: '機會・旅途驚喜', shortName: '旅途驚喜', region: 'special', type: 'chance',
+    id: 28, name: '新聞・旅途挑戰', shortName: '旅途挑戰', region: 'special', type: 'news',
     x: 530, y: 350, hx: 530, hy: 350, price: 0, level: 0, isFactory: false, owner: null,
-    desc: '旅途中總有意想不到的驚喜，快抽一張機會卡吧！'
+    desc: '隨機遇到台灣土狗追趕、壞人炸彈或全台物價波動！'
   },
 
   // ── 29..32 中彰投（日月潭 → 台中公園湖心亭 → 逢甲夜市） ──
@@ -2492,9 +2580,9 @@ const INITIAL_BOARD_TILES = [
     photoQuizSlot: { locked: true, note: '待接 Google 相簿真實旅遊照片題（僅雙人可見）' }
   },
   {
-    id: 32, name: '新聞・突發挑戰', shortName: '突發挑戰', region: 'special', type: 'news',
+    id: 32, name: '機會・西部福運', shortName: '西部福運', region: 'special', type: 'chance',
     x: 761, y: 227, hx: 761, hy: 227, price: 0, level: 0, isFactory: false, owner: null,
-    desc: '隨機遇到台灣土狗追趕、壞人炸彈或全台物價波動！'
+    desc: '路過轉角土地公廟求平安！抽出土地公或財神爺的機會祝福卡。'
   },
 
   // ── 33..35 新竹 → 桃園大溪 → 淡水老街回台北 ──
@@ -2587,19 +2675,19 @@ const PLAYERS_CONFIG = [
 ];
 const BUILDING_STAGES = [
   { level: 0, name: '空地', costRatio: 0, tollMult: 0.25, desc: '尚未開發的黃金地皮' },
-  { level: 1, name: '紅磚小平房', costRatio: 0.45, tollMult: 0.55, desc: '台灣傳統紅磚古厝' },
-  { level: 2, name: '可愛透天厝', costRatio: 0.60, tollMult: 0.90, desc: '兩層樓溫馨騎樓透天' },
-  { level: 3, name: '商業百貨', costRatio: 0.80, tollMult: 1.35, desc: '三層樓熱鬧街角商場' },
-  { level: 4, name: '星級大飯店', costRatio: 1.05, tollMult: 1.90, desc: '頂樓泳池豪華度假飯店' },
-  { level: 5, name: '黃金摩天大樓', costRatio: 1.35, tollMult: 2.65, desc: '閃亮亮終極地標霸主' }
+  { level: 1, name: '紅磚小平房', costRatio: 0.40, tollMult: 0.60, desc: '台灣傳統紅磚古厝' },
+  { level: 2, name: '可愛透天厝', costRatio: 0.55, tollMult: 0.95, desc: '兩層樓溫馨騎樓透天' },
+  { level: 3, name: '商業百貨', costRatio: 0.70, tollMult: 1.40, desc: '三層樓熱鬧街角商場' },
+  { level: 4, name: '星級大飯店', costRatio: 0.90, tollMult: 1.95, desc: '頂樓泳池豪華度假飯店' },
+  { level: 5, name: '黃金摩天大樓', costRatio: 1.15, tollMult: 2.60, desc: '閃亮亮終極地標霸主' }
 ];
 const FACTORY_CONFIG = {
-  costRatio: 0.85,
-  dailyDividendBase: 600,
-  tollBonusMult: 1.25,
+  costRatio: 1.0,
+  dailyDividendBase: 240,
+  tollBonusMult: 1.15,
   label: '觀光入股',
   shortLabel: '入股',
-  desc: '不佔建築空地！入股在地觀光商號，每日結算固定發放股利 $600 × 物價指數，並帶動過路費 +25%（可與升級建築或大型地標並存）！'
+  desc: '不佔建築空地！入股在地觀光商號，每日結算固定發放股利 $240 × 物價指數，並帶動過路費 +15%（可與升級建築或大型地標並存）！'
 };
 const GRAND_BUILDINGS_CONFIG = {
   mall: {
@@ -2611,8 +2699,8 @@ const GRAND_BUILDINGS_CONFIG = {
     maxLevel: 3,
     costRatio: 0.65,
     upgradeRatio: 0.45,
-    tollMults: [1.85, 2.45, 3.15],
-    dailyRevenueBase: 500,
+    tollMults: [1.60, 2.10, 2.65],
+    dailyRevenueBase: 260,
     quizBonusMult: 1.0,
     museumItemChances: [0, 0, 0],
     ownLandBonusBase: 0,
@@ -2627,8 +2715,8 @@ const GRAND_BUILDINGS_CONFIG = {
     maxLevel: 3,
     costRatio: 0.60,
     upgradeRatio: 0.42,
-    tollMults: [1.45, 1.95, 2.50],
-    dailyRevenueBase: 250,
+    tollMults: [1.35, 1.75, 2.20],
+    dailyRevenueBase: 140,
     quizBonusMult: 1.5,
     museumItemChances: [0.45, 0.70, 0.95],
     ownLandBonusBase: 0,
@@ -2643,11 +2731,11 @@ const GRAND_BUILDINGS_CONFIG = {
     maxLevel: 3,
     costRatio: 0.70,
     upgradeRatio: 0.48,
-    tollMults: [2.35, 3.10, 4.00],
-    dailyRevenueBase: 900,
+    tollMults: [2.00, 2.55, 3.20],
+    dailyRevenueBase: 440,
     quizBonusMult: 1.25,
     museumItemChances: [0, 0, 0],
-    ownLandBonusBase: 800,
+    ownLandBonusBase: 500,
     desc: '整合連續 3 格景點的終極地標！超高遊園套票過路費、豐厚每日營運收益，自己停靠還能領開園慶典獎金！'
   }
 };
@@ -2666,7 +2754,13 @@ const SEASON_CONFIG = {
   localDayPolicy: '同機模式：雙人合計 6 回合自動換日',
   onlineDayPolicy: '線上正式局：台灣時間 (UTC+8) 每日各 3 次',
   daysPerSeason: 30,
-  priceIndices: [1.0, 1.2, 1.5, 1.8]
+  priceIndices: [1.0, 1.2, 1.4, 1.6]
+};
+const CATCH_UP_CONFIG = {
+  minGapMoney: 5000,
+  maxNetWorthRatio: 0.78,
+  cashAmount: 1800,
+  xpBonus: 20
 };
 const DATE_BOND_LEVELS = [
   { level: 1, minPoints: 0,  title: '初遇旅伴',     moneyMult: 1.0,  perk: '同格約會享對手地產過路費 5 折' },
@@ -4139,7 +4233,8 @@ class GameState {
         datesCount: keep?.datesCount || 0,
         passByCount: keep?.passByCount || 0,
         laps: 0,
-        bankrupt: false
+        bankrupt: false,
+        catchUpUsedToday: false
       };
     });
 
@@ -4271,6 +4366,7 @@ class GameState {
       p.laps = p.laps || 0;
       p.stamps = Array.isArray(p.stamps) ? p.stamps : [];
       p.items = { dice2: 0, dice3: 0, tollFree: 0, ...(p.items || {}) };
+      p.catchUpUsedToday = Boolean(p.catchUpUsedToday);
     });
     if (!silent) {
       for (const fn of this.listeners) fn(this.state);
@@ -4318,6 +4414,7 @@ class GameState {
           p.directionLabel = PLAYERS_CONFIG[idx].directionLabel;
           p.shortName = PLAYERS_CONFIG[idx].shortName;
           p.laps = p.laps || 0;
+          p.catchUpUsedToday = Boolean(p.catchUpUsedToday);
         });
       }
     } catch (_) {
@@ -5337,19 +5434,74 @@ class GameState {
     return true;
   }
 
+  getCatchUpStatus(playerIdx) {
+    const p = this.state.players[playerIdx];
+    const oppIdx = 1 - playerIdx;
+    const myNW = this.getNetWorth(playerIdx);
+    const oppNW = this.getNetWorth(oppIdx);
+    const gap = Math.max(0, oppNW - myNW);
+    const ratio = oppNW > 0 ? myNW / oppNW : 1;
+    const usedToday = Boolean(p?.catchUpUsedToday);
+    const eligible =
+      Boolean(p) &&
+      !this.isGuestView() &&
+      !this.state.pendingTurn &&
+      !usedToday &&
+      gap >= CATCH_UP_CONFIG.minGapMoney &&
+      myNW <= oppNW * CATCH_UP_CONFIG.maxNetWorthRatio;
+    return {
+      eligible,
+      gap,
+      ratio,
+      usedToday,
+      cashAmount: CATCH_UP_CONFIG.cashAmount,
+      xpBonus: CATCH_UP_CONFIG.xpBonus
+    };
+  }
+
+  claimCatchUp(playerIdx, choice = 'cash') {
+    if (!this.canMutateData() || this.state.pendingTurn) return null;
+    if (!['cash', 'tollFree', 'dice2'].includes(choice)) return null;
+    const st = this.getCatchUpStatus(playerIdx);
+    if (!st.eligible) return null;
+    const p = this.state.players[playerIdx];
+    p.catchUpUsedToday = true;
+    this.markCharacterMet('tudigong');
+    let cashAdded = 0;
+    let itemAdded = '';
+    let itemLabel = '';
+    if (choice === 'cash') {
+      cashAdded = CATCH_UP_CONFIG.cashAmount;
+      p.money += cashAdded;
+    } else if (choice === 'tollFree') {
+      p.items.tollFree = (p.items.tollFree || 0) + 1;
+      itemAdded = 'tollFree';
+      itemLabel = '免過路費卡 ×1';
+    } else if (choice === 'dice2') {
+      p.items.dice2 = (p.items.dice2 || 0) + 1;
+      itemAdded = 'dice2';
+      itemLabel = '雙骰卡 ×1';
+    }
+    const leveledUp = this.awardXp(playerIdx, CATCH_UP_CONFIG.xpBonus);
+    const summary = cashAdded > 0 ? `+$${cashAdded.toLocaleString()} 旅費` : itemLabel;
+    this.addLog(`【土地公追趕應援】${p.name} 自願領取「${summary}」（+${CATCH_UP_CONFIG.xpBonus} XP）！`, 'good');
+    this.emit();
+    return { choice, cashAdded, itemAdded, itemLabel, xpBonus: CATCH_UP_CONFIG.xpBonus, leveledUp };
+  }
+
   recordQuizReward(playerIdx, tileId, reward, correct) {
     if (!this.canMutateData()) return 0;
     const p = this.state.players[playerIdx];
     if (correct) {
-      let mult = 1.0;
-      if (p.level >= 4) mult = 1.2;
-      else if (p.level >= 2) mult = 1.1;
+      let mult = this.priceIndex || 1.0;
+      if (p.level >= 4) mult *= 1.2;
+      else if (p.level >= 2) mult *= 1.1;
       const gb = this.getGrandBuildingForTile(tileId);
       if (gb) {
         const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
         if (cfg?.quizBonusMult > 1) mult *= cfg.quizBonusMult;
       }
-      const finalAmt = Math.round(reward * mult);
+      const finalAmt = Math.round((reward * mult) / 10) * 10;
       p.money += finalAmt;
       p.quizAnswered += 1;
       this.addStamp(playerIdx, tileId);
@@ -5370,6 +5522,8 @@ class GameState {
 
     this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
     this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
+    this.state.players[0].catchUpUsedToday = false;
+    this.state.players[1].catchUpUsedToday = false;
 
     // 計算觀光工廠股利明細（與既有 P0#1 結算完全相容）
     const prevPriceIndex = this.priceIndex;
@@ -5433,7 +5587,7 @@ class GameState {
       `換日！第 ${this.state.day} 天（${this.currentDateString}），雙人恢復 3/3 次擲骰！${divNote}${grandNote}`,
       'gold'
     );
-    this.state.currentPlayer = 0;
+    this.state.currentPlayer = (this.state.day - 1) % 2;
 
     // 跨月自動賽季結算
     let seasonSummary = null;
@@ -5482,6 +5636,8 @@ class GameState {
 
     this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
     this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
+    this.state.players[0].catchUpUsedToday = false;
+    this.state.players[1].catchUpUsedToday = false;
 
     const prevPriceIndex = this.priceIndex;
     const dividends = [0, 0];
@@ -5542,7 +5698,7 @@ class GameState {
       `台灣時間換日！${newTaipeiDateKey.replace(/-/g, '/')}（第 ${this.state.day} 天），雙人恢復 3/3 次擲骰！${divNote}${grandNote}`,
       'gold'
     );
-    this.state.currentPlayer = 0;
+    this.state.currentPlayer = (this.state.day - 1) % 2;
     this.state.selectedDiceCount = 1;
 
     let seasonSummary = null;
@@ -8138,6 +8294,8 @@ class UIController {
       diceResult: document.getElementById('dice-result'),
       diceBtns: [...document.querySelectorAll('.dice-opt')],
       turnTag: document.getElementById('turn-tag'),
+      catchupBar: document.getElementById('catchup-bar'),
+      catchupBtn: document.getElementById('btn-catchup'),
       guestBanner: document.getElementById('guest-banner'),
       modalBackdrop: document.getElementById('modal-backdrop'),
       modalBox: document.getElementById('modal-box'),
@@ -8297,6 +8455,7 @@ class UIController {
 
     this.el.p0Card.addEventListener('click', () => this.openPlayerModal(0));
     this.el.p1Card.addEventListener('click', () => this.openPlayerModal(1));
+    this.el.catchupBtn?.addEventListener('click', () => this.openCatchUpModal());
 
     this.el.modalBackdrop.addEventListener('click', (e) => {
       if (e.target === this.el.modalBackdrop && this.el.modalBackdrop.dataset.dismissable === 'true') {
@@ -8349,7 +8508,7 @@ class UIController {
     this.el.dayBadge.textContent = `第${s.day}天`;
     const pi = this.game.priceIndex;
     this.el.priceBadge.textContent = `物價×${pi.toFixed(1)}`;
-    this.el.priceBadge.classList.toggle('is-high', pi >= 1.5);
+    this.el.priceBadge.classList.toggle('is-high', pi >= 1.4);
 
     const camLabel = this.renderer.cameraMode === 'full' ? '全觀中' : '跟隨中';
     if (this.el.camBtn) this.el.camBtn.textContent = camLabel;
@@ -8412,6 +8571,19 @@ class UIController {
     else if (hasPending) this.el.goBtn.textContent = '待決';
     else if (this.isBusy) this.el.goBtn.textContent = '...';
     else this.el.goBtn.textContent = 'GO';
+
+    if (this.el.catchupBar) {
+      const catchStatus = this.game.getCatchUpStatus(s.currentPlayer);
+      const showCatchUp = canAct && !hasPending && !this.isBusy && catchStatus.eligible;
+      const wasHidden = this.el.catchupBar.hidden;
+      this.el.catchupBar.hidden = !showCatchUp;
+      if (showCatchUp && this.el.catchupBtn) {
+        this.el.catchupBtn.textContent = `🏮 土地公應援（落後 $${catchStatus.gap.toLocaleString()} · 可領）`;
+      }
+      if (wasHidden !== this.el.catchupBar.hidden) {
+        setTimeout(() => this.syncSafeInsets(), 0);
+      }
+    }
 
     // 骰面顯示：只在當前待機且無待決回合時清空為「待擲骰」，避免殘留上一位點數造成誤導
     if (!this.isBusy) {
@@ -9335,7 +9507,7 @@ class UIController {
               <div class="meta-line">整合景點：<strong>${names}</strong></div>
               <div class="meta-line">目前過路費：<strong class="gold-num">$${this.game.getTollAmount(tile).toLocaleString()}</strong>${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
               <p class="sub-hint">${cfg.desc}</p>
-              ${!tile.isFactory ? `<p class="sub-hint">也可對此地段「觀光入股」（$${facCost.toLocaleString()}，不佔建築空間），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +25%！</p>` : ''}
+              ${!tile.isFactory ? `<p class="sub-hint">也可對此地段「觀光入股」（$${facCost.toLocaleString()}，不佔建築空間），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%！</p>` : ''}
               ${gb.level < cfg.maxLevel
                 ? `<div class="meta-line">升級至 Lv${gb.level + 1}：<strong>$${upCost.toLocaleString()}</strong></div>`
                 : `<div class="meta-line">已達最高 <strong>Lv${cfg.maxLevel}</strong>！</div>`}
@@ -9391,7 +9563,7 @@ class UIController {
               ? `<div class="meta-line">升級目標：<strong>Lv${nextLv} ${nextStage.name}</strong>（$${upCost.toLocaleString()}）</div>`
               : `<div class="meta-line">已達最高 <strong>Lv5 黃金摩天大樓</strong>！</div>`}
             <div class="meta-line">目前過路費：$${this.game.getTollAmount(tile).toLocaleString()}${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
-            ${!tile.isFactory ? `<p class="sub-hint">也可選擇「觀光入股」（$${facCost.toLocaleString()}，不佔建築空地），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +25%！</p>` : ''}
+            ${!tile.isFactory ? `<p class="sub-hint">也可選擇「觀光入股」（$${facCost.toLocaleString()}，不佔建築空地），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%！</p>` : ''}
             ${grandHintHtml}
           </div>
         </div>
@@ -9593,7 +9765,7 @@ class UIController {
             ${tile.type === 'land' ? `
               <div class="meta-line">地價：$${tile.price.toLocaleString()} · 目前：${gbCfg ? `${gbCfg.shortName} Lv${gb.level}` : `Lv${tile.level} ${BUILDING_STAGES[tile.level].name}`}${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
               <div class="meta-line">過路費：$${this.game.getTollAmount(tile).toLocaleString()}（${gbCfg ? '大型地標加乘' : region.bonusText}）</div>
-              ${tile.isFactory ? `<div class="meta-line">觀光入股：每日股利 +$${FACTORY_CONFIG.dailyDividendBase} × 物價，過路費 +25%</div>` : ''}
+              ${tile.isFactory ? `<div class="meta-line">觀光入股：每日股利 +$${FACTORY_CONFIG.dailyDividendBase} × 物價，過路費 +${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%</div>` : ''}
             ` : ''}
             ${(tile.photoQuizSlot || this.isOnline()) && tile.type === 'land' && !isGuest ? `
               <div class="private-slot">
@@ -10010,6 +10182,77 @@ class UIController {
     });
   }
 
+  async openCatchUpModal() {
+    if (this.isBusy || this.game.state.pendingTurn) return;
+    const actorIdx = this.game.state.currentPlayer;
+    const actor = this.game.state.players[actorIdx];
+    const st = this.game.getCatchUpStatus(actorIdx);
+    if (!st.eligible) {
+      this.showToast(st.usedToday ? '今日已領取過土地公應援囉！' : '目前尚未達土地公應援門檻。');
+      return;
+    }
+
+    const choice = await this.showModal({
+      dismissable: true,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-gold">自願應援</span>
+          <h3>土地公追趕應援（每日限 1 次）</h3>
+        </div>
+        <div class="wood-body dialog-with-art">
+          <img class="modal-sprite" src="${this.assetSrcs.characters.tudigong}" alt="土地公" />
+          <div class="dialog-copy">
+            <p>${escapeHtml(actor.name)}目前暫時落後對手 <strong>$${st.gap.toLocaleString()}</strong>！慈祥土地公幫你準備了一點小補貼，完全自願領取，不影響對手資產。</p>
+            <div class="catchup-choice-grid">
+              <button class="catchup-choice-btn" data-val="cash" type="button">
+                <strong>+$${st.cashAmount.toLocaleString()}</strong>
+                <small>旅費 +${st.xpBonus}XP</small>
+              </button>
+              <button class="catchup-choice-btn" data-val="tollFree" type="button">
+                <strong>免過路費卡</strong>
+                <small>×1 +${st.xpBonus}XP</small>
+              </button>
+              <button class="catchup-choice-btn" data-val="dice2" type="button">
+                <strong>雙骰加速卡</strong>
+                <small>×1 +${st.xpBonus}XP</small>
+              </button>
+            </div>
+            <p class="sub-hint">擦身扣錢仍維持最低 $0、不觸發破產；明日台灣時間換日重置領取資格。</p>
+          </div>
+        </div>
+        <div class="wood-actions">
+          <button class="btn-no" data-val="cancel">不用了，靠實力逆轉</button>
+        </div>
+      `
+    });
+
+    if (!choice || choice === 'cancel' || !['cash', 'tollFree', 'dice2'].includes(choice)) return;
+    let res = null;
+    if (this.isOnline()) {
+      const apiRes = await this.online.dispatchAction('claimCatchUp', { choice });
+      if (!apiRes.ok) {
+        this.showToast(apiRes.error || '領取失敗，請稍後再試。');
+        return;
+      }
+      res = apiRes.catchUp;
+    } else {
+      res = this.game.claimCatchUp(actorIdx, choice);
+    }
+    if (!res) {
+      this.showToast('目前無法領取土地公應援。');
+      return;
+    }
+    const tile = this.game.state.tiles[actor.pos];
+    audioFx.playCash();
+    if (tile) {
+      const label = res.cashAdded > 0 ? `應援 +$${res.cashAdded}` : `應援 ${res.itemLabel}`;
+      this.renderer.spawnFloatingText(tile.x, tile.y, label, '#FFD43B');
+      this.renderer.spawnSparkles(tile.x, tile.y, '#FFD43B', 14);
+    }
+    this.updateHUD();
+    this.showToast(`土地公保佑！已領取「${res.cashAdded > 0 ? `+$${res.cashAdded.toLocaleString()} 旅費` : res.itemLabel}」`);
+  }
+
   openCollectionModal() {
     const s = this.game.state;
     const isGuest = this.game.isGuestView();
@@ -10089,7 +10332,7 @@ class UIController {
               .join('')}
           </div>
           <div class="effect-pill" style="margin-top:8px">
-            <strong>觀光入股（每日股利）</strong>：不佔建築空地！買地後可隨時投資入股，每日換日領 <strong>$${FACTORY_CONFIG.dailyDividendBase} × 物價指數</strong> 固定股利並享過路費 <strong>+25%</strong>（可與一般建築或大型地標並存，於道路圓盤右下角以金色 <strong>$</strong> 標記）。
+            <strong>觀光入股（每日股利）</strong>：不佔建築空地！買地後可隨時投資入股，每日換日領 <strong>$${FACTORY_CONFIG.dailyDividendBase} × 物價指數</strong> 固定股利並享過路費 <strong>+${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%</strong>（可與一般建築或大型地標並存，於道路圓盤右下角以金色 <strong>$</strong> 標記）。
           </div>
         `;
       } else if (tab === 'dates') {

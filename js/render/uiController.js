@@ -40,6 +40,8 @@ export class UIController {
       diceResult: document.getElementById('dice-result'),
       diceBtns: [...document.querySelectorAll('.dice-opt')],
       turnTag: document.getElementById('turn-tag'),
+      catchupBar: document.getElementById('catchup-bar'),
+      catchupBtn: document.getElementById('btn-catchup'),
       guestBanner: document.getElementById('guest-banner'),
       modalBackdrop: document.getElementById('modal-backdrop'),
       modalBox: document.getElementById('modal-box'),
@@ -199,6 +201,7 @@ export class UIController {
 
     this.el.p0Card.addEventListener('click', () => this.openPlayerModal(0));
     this.el.p1Card.addEventListener('click', () => this.openPlayerModal(1));
+    this.el.catchupBtn?.addEventListener('click', () => this.openCatchUpModal());
 
     this.el.modalBackdrop.addEventListener('click', (e) => {
       if (e.target === this.el.modalBackdrop && this.el.modalBackdrop.dataset.dismissable === 'true') {
@@ -251,7 +254,7 @@ export class UIController {
     this.el.dayBadge.textContent = `第${s.day}天`;
     const pi = this.game.priceIndex;
     this.el.priceBadge.textContent = `物價×${pi.toFixed(1)}`;
-    this.el.priceBadge.classList.toggle('is-high', pi >= 1.5);
+    this.el.priceBadge.classList.toggle('is-high', pi >= 1.4);
 
     const camLabel = this.renderer.cameraMode === 'full' ? '全觀中' : '跟隨中';
     if (this.el.camBtn) this.el.camBtn.textContent = camLabel;
@@ -314,6 +317,19 @@ export class UIController {
     else if (hasPending) this.el.goBtn.textContent = '待決';
     else if (this.isBusy) this.el.goBtn.textContent = '...';
     else this.el.goBtn.textContent = 'GO';
+
+    if (this.el.catchupBar) {
+      const catchStatus = this.game.getCatchUpStatus(s.currentPlayer);
+      const showCatchUp = canAct && !hasPending && !this.isBusy && catchStatus.eligible;
+      const wasHidden = this.el.catchupBar.hidden;
+      this.el.catchupBar.hidden = !showCatchUp;
+      if (showCatchUp && this.el.catchupBtn) {
+        this.el.catchupBtn.textContent = `🏮 土地公應援（落後 $${catchStatus.gap.toLocaleString()} · 可領）`;
+      }
+      if (wasHidden !== this.el.catchupBar.hidden) {
+        setTimeout(() => this.syncSafeInsets(), 0);
+      }
+    }
 
     // 骰面顯示：只在當前待機且無待決回合時清空為「待擲骰」，避免殘留上一位點數造成誤導
     if (!this.isBusy) {
@@ -1237,7 +1253,7 @@ export class UIController {
               <div class="meta-line">整合景點：<strong>${names}</strong></div>
               <div class="meta-line">目前過路費：<strong class="gold-num">$${this.game.getTollAmount(tile).toLocaleString()}</strong>${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
               <p class="sub-hint">${cfg.desc}</p>
-              ${!tile.isFactory ? `<p class="sub-hint">也可對此地段「觀光入股」（$${facCost.toLocaleString()}，不佔建築空間），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +25%！</p>` : ''}
+              ${!tile.isFactory ? `<p class="sub-hint">也可對此地段「觀光入股」（$${facCost.toLocaleString()}，不佔建築空間），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%！</p>` : ''}
               ${gb.level < cfg.maxLevel
                 ? `<div class="meta-line">升級至 Lv${gb.level + 1}：<strong>$${upCost.toLocaleString()}</strong></div>`
                 : `<div class="meta-line">已達最高 <strong>Lv${cfg.maxLevel}</strong>！</div>`}
@@ -1293,7 +1309,7 @@ export class UIController {
               ? `<div class="meta-line">升級目標：<strong>Lv${nextLv} ${nextStage.name}</strong>（$${upCost.toLocaleString()}）</div>`
               : `<div class="meta-line">已達最高 <strong>Lv5 黃金摩天大樓</strong>！</div>`}
             <div class="meta-line">目前過路費：$${this.game.getTollAmount(tile).toLocaleString()}${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
-            ${!tile.isFactory ? `<p class="sub-hint">也可選擇「觀光入股」（$${facCost.toLocaleString()}，不佔建築空地），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +25%！</p>` : ''}
+            ${!tile.isFactory ? `<p class="sub-hint">也可選擇「觀光入股」（$${facCost.toLocaleString()}，不佔建築空地），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%！</p>` : ''}
             ${grandHintHtml}
           </div>
         </div>
@@ -1495,7 +1511,7 @@ export class UIController {
             ${tile.type === 'land' ? `
               <div class="meta-line">地價：$${tile.price.toLocaleString()} · 目前：${gbCfg ? `${gbCfg.shortName} Lv${gb.level}` : `Lv${tile.level} ${BUILDING_STAGES[tile.level].name}`}${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
               <div class="meta-line">過路費：$${this.game.getTollAmount(tile).toLocaleString()}（${gbCfg ? '大型地標加乘' : region.bonusText}）</div>
-              ${tile.isFactory ? `<div class="meta-line">觀光入股：每日股利 +$${FACTORY_CONFIG.dailyDividendBase} × 物價，過路費 +25%</div>` : ''}
+              ${tile.isFactory ? `<div class="meta-line">觀光入股：每日股利 +$${FACTORY_CONFIG.dailyDividendBase} × 物價，過路費 +${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%</div>` : ''}
             ` : ''}
             ${(tile.photoQuizSlot || this.isOnline()) && tile.type === 'land' && !isGuest ? `
               <div class="private-slot">
@@ -1912,6 +1928,77 @@ export class UIController {
     });
   }
 
+  async openCatchUpModal() {
+    if (this.isBusy || this.game.state.pendingTurn) return;
+    const actorIdx = this.game.state.currentPlayer;
+    const actor = this.game.state.players[actorIdx];
+    const st = this.game.getCatchUpStatus(actorIdx);
+    if (!st.eligible) {
+      this.showToast(st.usedToday ? '今日已領取過土地公應援囉！' : '目前尚未達土地公應援門檻。');
+      return;
+    }
+
+    const choice = await this.showModal({
+      dismissable: true,
+      html: `
+        <div class="wood-header">
+          <span class="modal-badge badge-gold">自願應援</span>
+          <h3>土地公追趕應援（每日限 1 次）</h3>
+        </div>
+        <div class="wood-body dialog-with-art">
+          <img class="modal-sprite" src="${this.assetSrcs.characters.tudigong}" alt="土地公" />
+          <div class="dialog-copy">
+            <p>${escapeHtml(actor.name)}目前暫時落後對手 <strong>$${st.gap.toLocaleString()}</strong>！慈祥土地公幫你準備了一點小補貼，完全自願領取，不影響對手資產。</p>
+            <div class="catchup-choice-grid">
+              <button class="catchup-choice-btn" data-val="cash" type="button">
+                <strong>+$${st.cashAmount.toLocaleString()}</strong>
+                <small>旅費 +${st.xpBonus}XP</small>
+              </button>
+              <button class="catchup-choice-btn" data-val="tollFree" type="button">
+                <strong>免過路費卡</strong>
+                <small>×1 +${st.xpBonus}XP</small>
+              </button>
+              <button class="catchup-choice-btn" data-val="dice2" type="button">
+                <strong>雙骰加速卡</strong>
+                <small>×1 +${st.xpBonus}XP</small>
+              </button>
+            </div>
+            <p class="sub-hint">擦身扣錢仍維持最低 $0、不觸發破產；明日台灣時間換日重置領取資格。</p>
+          </div>
+        </div>
+        <div class="wood-actions">
+          <button class="btn-no" data-val="cancel">不用了，靠實力逆轉</button>
+        </div>
+      `
+    });
+
+    if (!choice || choice === 'cancel' || !['cash', 'tollFree', 'dice2'].includes(choice)) return;
+    let res = null;
+    if (this.isOnline()) {
+      const apiRes = await this.online.dispatchAction('claimCatchUp', { choice });
+      if (!apiRes.ok) {
+        this.showToast(apiRes.error || '領取失敗，請稍後再試。');
+        return;
+      }
+      res = apiRes.catchUp;
+    } else {
+      res = this.game.claimCatchUp(actorIdx, choice);
+    }
+    if (!res) {
+      this.showToast('目前無法領取土地公應援。');
+      return;
+    }
+    const tile = this.game.state.tiles[actor.pos];
+    audioFx.playCash();
+    if (tile) {
+      const label = res.cashAdded > 0 ? `應援 +$${res.cashAdded}` : `應援 ${res.itemLabel}`;
+      this.renderer.spawnFloatingText(tile.x, tile.y, label, '#FFD43B');
+      this.renderer.spawnSparkles(tile.x, tile.y, '#FFD43B', 14);
+    }
+    this.updateHUD();
+    this.showToast(`土地公保佑！已領取「${res.cashAdded > 0 ? `+$${res.cashAdded.toLocaleString()} 旅費` : res.itemLabel}」`);
+  }
+
   openCollectionModal() {
     const s = this.game.state;
     const isGuest = this.game.isGuestView();
@@ -1991,7 +2078,7 @@ export class UIController {
               .join('')}
           </div>
           <div class="effect-pill" style="margin-top:8px">
-            <strong>觀光入股（每日股利）</strong>：不佔建築空地！買地後可隨時投資入股，每日換日領 <strong>$${FACTORY_CONFIG.dailyDividendBase} × 物價指數</strong> 固定股利並享過路費 <strong>+25%</strong>（可與一般建築或大型地標並存，於道路圓盤右下角以金色 <strong>$</strong> 標記）。
+            <strong>觀光入股（每日股利）</strong>：不佔建築空地！買地後可隨時投資入股，每日換日領 <strong>$${FACTORY_CONFIG.dailyDividendBase} × 物價指數</strong> 固定股利並享過路費 <strong>+${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%</strong>（可與一般建築或大型地標並存，於道路圓盤右下角以金色 <strong>$</strong> 標記）。
           </div>
         `;
       } else if (tab === 'dates') {

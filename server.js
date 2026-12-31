@@ -1333,6 +1333,22 @@ export function createApp({
           gs.state.pendingDayRollover = false;
           gs.state.pendingTaiwanDateKey = null;
           extra.seasonSummary = rec ? { ...rec, nextSeasonName: seasonName } : null;
+        } else if (type === 'claimCatchUp') {
+          const actorIdx = requireActiveTurnPlayer();
+          if (gs.state.pendingTurn) {
+            throw makeHttpError(409, '請先完成當前事件後再領取應援。', 'pending_turn');
+          }
+          if (!['cash', 'tollFree', 'dice2'].includes(payload.choice)) {
+            throw makeHttpError(400, '無效的應援選擇。', 'bad_catchup_choice');
+          }
+          const st = gs.getCatchUpStatus(actorIdx);
+          if (st.usedToday) {
+            throw makeHttpError(409, '今日已領取過土地公追趕應援。', 'catchup_used');
+          }
+          if (!st.eligible) {
+            throw makeHttpError(409, '目前資產差距尚未達追趕應援門檻。', 'catchup_not_eligible');
+          }
+          extra.catchUp = gs.claimCatchUp(actorIdx, payload.choice);
         } else {
           throw makeHttpError(400, `未知操作類型：${type}`, 'unknown_action');
         }

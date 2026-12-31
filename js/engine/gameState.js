@@ -17,6 +17,7 @@ import {
   GRAND_BUILDINGS_CONFIG,
   LEVEL_THRESHOLDS,
   SEASON_CONFIG,
+  CATCH_UP_CONFIG,
   DATE_BOND_LEVELS
 } from '../data/playersConfig.js';
 import {
@@ -99,7 +100,8 @@ export class GameState {
         datesCount: keep?.datesCount || 0,
         passByCount: keep?.passByCount || 0,
         laps: 0,
-        bankrupt: false
+        bankrupt: false,
+        catchUpUsedToday: false
       };
     });
 
@@ -231,6 +233,7 @@ export class GameState {
       p.laps = p.laps || 0;
       p.stamps = Array.isArray(p.stamps) ? p.stamps : [];
       p.items = { dice2: 0, dice3: 0, tollFree: 0, ...(p.items || {}) };
+      p.catchUpUsedToday = Boolean(p.catchUpUsedToday);
     });
     if (!silent) {
       for (const fn of this.listeners) fn(this.state);
@@ -278,6 +281,7 @@ export class GameState {
           p.directionLabel = PLAYERS_CONFIG[idx].directionLabel;
           p.shortName = PLAYERS_CONFIG[idx].shortName;
           p.laps = p.laps || 0;
+          p.catchUpUsedToday = Boolean(p.catchUpUsedToday);
         });
       }
     } catch (_) {
@@ -1297,19 +1301,74 @@ export class GameState {
     return true;
   }
 
+  getCatchUpStatus(playerIdx) {
+    const p = this.state.players[playerIdx];
+    const oppIdx = 1 - playerIdx;
+    const myNW = this.getNetWorth(playerIdx);
+    const oppNW = this.getNetWorth(oppIdx);
+    const gap = Math.max(0, oppNW - myNW);
+    const ratio = oppNW > 0 ? myNW / oppNW : 1;
+    const usedToday = Boolean(p?.catchUpUsedToday);
+    const eligible =
+      Boolean(p) &&
+      !this.isGuestView() &&
+      !this.state.pendingTurn &&
+      !usedToday &&
+      gap >= CATCH_UP_CONFIG.minGapMoney &&
+      myNW <= oppNW * CATCH_UP_CONFIG.maxNetWorthRatio;
+    return {
+      eligible,
+      gap,
+      ratio,
+      usedToday,
+      cashAmount: CATCH_UP_CONFIG.cashAmount,
+      xpBonus: CATCH_UP_CONFIG.xpBonus
+    };
+  }
+
+  claimCatchUp(playerIdx, choice = 'cash') {
+    if (!this.canMutateData() || this.state.pendingTurn) return null;
+    if (!['cash', 'tollFree', 'dice2'].includes(choice)) return null;
+    const st = this.getCatchUpStatus(playerIdx);
+    if (!st.eligible) return null;
+    const p = this.state.players[playerIdx];
+    p.catchUpUsedToday = true;
+    this.markCharacterMet('tudigong');
+    let cashAdded = 0;
+    let itemAdded = '';
+    let itemLabel = '';
+    if (choice === 'cash') {
+      cashAdded = CATCH_UP_CONFIG.cashAmount;
+      p.money += cashAdded;
+    } else if (choice === 'tollFree') {
+      p.items.tollFree = (p.items.tollFree || 0) + 1;
+      itemAdded = 'tollFree';
+      itemLabel = '免過路費卡 ×1';
+    } else if (choice === 'dice2') {
+      p.items.dice2 = (p.items.dice2 || 0) + 1;
+      itemAdded = 'dice2';
+      itemLabel = '雙骰卡 ×1';
+    }
+    const leveledUp = this.awardXp(playerIdx, CATCH_UP_CONFIG.xpBonus);
+    const summary = cashAdded > 0 ? `+$${cashAdded.toLocaleString()} 旅費` : itemLabel;
+    this.addLog(`【土地公追趕應援】${p.name} 自願領取「${summary}」（+${CATCH_UP_CONFIG.xpBonus} XP）！`, 'good');
+    this.emit();
+    return { choice, cashAdded, itemAdded, itemLabel, xpBonus: CATCH_UP_CONFIG.xpBonus, leveledUp };
+  }
+
   recordQuizReward(playerIdx, tileId, reward, correct) {
     if (!this.canMutateData()) return 0;
     const p = this.state.players[playerIdx];
     if (correct) {
-      let mult = 1.0;
-      if (p.level >= 4) mult = 1.2;
-      else if (p.level >= 2) mult = 1.1;
+      let mult = this.priceIndex || 1.0;
+      if (p.level >= 4) mult *= 1.2;
+      else if (p.level >= 2) mult *= 1.1;
       const gb = this.getGrandBuildingForTile(tileId);
       if (gb) {
         const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
         if (cfg?.quizBonusMult > 1) mult *= cfg.quizBonusMult;
       }
-      const finalAmt = Math.round(reward * mult);
+      const finalAmt = Math.round((reward * mult) / 10) * 10;
       p.money += finalAmt;
       p.quizAnswered += 1;
       this.addStamp(playerIdx, tileId);
@@ -1330,6 +1389,8 @@ export class GameState {
 
     this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
     this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
+    this.state.players[0].catchUpUsedToday = false;
+    this.state.players[1].catchUpUsedToday = false;
 
     // 計算觀光工廠股利明細（與既有 P0#1 結算完全相容）
     const prevPriceIndex = this.priceIndex;
@@ -1393,7 +1454,7 @@ export class GameState {
       `換日！第 ${this.state.day} 天（${this.currentDateString}），雙人恢復 3/3 次擲骰！${divNote}${grandNote}`,
       'gold'
     );
-    this.state.currentPlayer = 0;
+    this.state.currentPlayer = (this.state.day - 1) % 2;
 
     // 跨月自動賽季結算
     let seasonSummary = null;
@@ -1442,6 +1503,8 @@ export class GameState {
 
     this.state.players[0].rollsLeft = PLAYERS_CONFIG[0].rollsPerDay;
     this.state.players[1].rollsLeft = PLAYERS_CONFIG[1].rollsPerDay;
+    this.state.players[0].catchUpUsedToday = false;
+    this.state.players[1].catchUpUsedToday = false;
 
     const prevPriceIndex = this.priceIndex;
     const dividends = [0, 0];
@@ -1502,7 +1565,7 @@ export class GameState {
       `台灣時間換日！${newTaipeiDateKey.replace(/-/g, '/')}（第 ${this.state.day} 天），雙人恢復 3/3 次擲骰！${divNote}${grandNote}`,
       'gold'
     );
-    this.state.currentPlayer = 0;
+    this.state.currentPlayer = (this.state.day - 1) % 2;
     this.state.selectedDiceCount = 1;
 
     let seasonSummary = null;
