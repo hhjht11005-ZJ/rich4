@@ -18,7 +18,7 @@ export const PLAYERS_CONFIG = [
     directionLabel: '順時針 ↻',
     color: '#1D6FE2',
     badgeBg: '#E6F0FD',
-    startMoney: 18000,
+    startMoney: 30000,
     rollsPerDay: 3,
     initialItems: { dice2: 2, dice3: 1, tollFree: 1 },
     quotes: [
@@ -39,7 +39,7 @@ export const PLAYERS_CONFIG = [
     directionLabel: '逆時針 ↺',
     color: '#D63638',
     badgeBg: '#FDE9EA',
-    startMoney: 18000,
+    startMoney: 30000,
     rollsPerDay: 3,
     initialItems: { dice2: 2, dice3: 1, tollFree: 1 },
     quotes: [
@@ -53,11 +53,11 @@ export const PLAYERS_CONFIG = [
 
 export const BUILDING_STAGES = [
   { level: 0, name: '空地', costRatio: 0, tollMult: 0.25, desc: '尚未開發的黃金地皮' },
-  { level: 1, name: '紅磚小平房', costRatio: 0.40, tollMult: 0.60, desc: '台灣傳統紅磚古厝' },
-  { level: 2, name: '可愛透天厝', costRatio: 0.55, tollMult: 0.95, desc: '兩層樓溫馨騎樓透天' },
-  { level: 3, name: '商業百貨', costRatio: 0.70, tollMult: 1.40, desc: '三層樓熱鬧街角商場' },
-  { level: 4, name: '星級大飯店', costRatio: 0.90, tollMult: 1.95, desc: '頂樓泳池豪華度假飯店' },
-  { level: 5, name: '黃金摩天大樓', costRatio: 1.15, tollMult: 2.60, desc: '閃亮亮終極地標霸主' }
+  { level: 1, name: '紅磚小平房', costRatio: 0.40, tollMult: 0.58, desc: '台灣傳統紅磚古厝' },
+  { level: 2, name: '可愛透天厝', costRatio: 0.55, tollMult: 0.90, desc: '兩層樓溫馨騎樓透天' },
+  { level: 3, name: '商業百貨', costRatio: 0.70, tollMult: 1.30, desc: '三層樓熱鬧街角商場' },
+  { level: 4, name: '星級大飯店', costRatio: 0.90, tollMult: 1.75, desc: '頂樓泳池豪華度假飯店' },
+  { level: 5, name: '黃金摩天大樓', costRatio: 1.15, tollMult: 2.25, desc: '閃亮亮終極地標霸主' }
 ];
 
 export const FACTORY_CONFIG = {
@@ -136,13 +136,13 @@ export const SEASON_CONFIG = {
   localDayPolicy: '同機模式：雙人合計 6 回合自動換日',
   onlineDayPolicy: '線上正式局：台灣時間 (UTC+8) 每日各 3 次',
   daysPerSeason: 30,
-  priceIndices: [1.0, 1.2, 1.4, 1.6]
+  priceIndices: [1.0, 1.15, 1.30, 1.45]
 };
 
 export const CATCH_UP_CONFIG = {
-  minGapMoney: 5000,
+  minGapMoney: 7500,
   maxNetWorthRatio: 0.78,
-  cashAmount: 1800,
+  cashAmount: 2500,
   xpBonus: 20
 };
 
