@@ -15,6 +15,9 @@ import { GRAND_BUILDINGS_CONFIG, NPC_CONFIG, ITEM_SHOP, LOTTERY } from '../data/
 import { audioFx } from '../engine/audioFx.js';
 
 // 直線地段預留共用用地。其他地段仍用原比例的主館與附屬設施。
+const PLAYER_TOKEN_WIDTH = 58;
+const PLAYER_TOKEN_FOOT_OFFSET = 6;
+
 const NORTH_GRAND_SITE = { x: 1230, y: 245, maxWidth: 46, maxHeight: 44 };
 const SOUTH_GRAND_SITE = { x: 454, y: 575, maxWidth: 42, maxHeight: 38 };
 const LANDMARK_SITES = new Map([
@@ -245,13 +248,14 @@ export class BoardRenderer {
     };
   }
 
-  getIslandBoundsForFollow() {
-    return {
-      minX: 240,
-      maxX: 1445,
-      minY: 4,
-      maxY: 865
-    };
+  getPlayerTileOffset(playerIdx) {
+    const [first, second] = this.game.state.players;
+    return first.pos === second.pos ? (playerIdx === 0 ? -20 : 20) : 0;
+  }
+
+  getPlayerTokenHeight(playerIdx) {
+    const img = this.assets.vehicles[this.game.state.players[playerIdx].vehicle];
+    return img?.naturalWidth ? PLAYER_TOKEN_WIDTH * img.naturalHeight / img.naturalWidth : PLAYER_TOKEN_WIDTH;
   }
 
   updateCameraTarget() {
@@ -270,42 +274,20 @@ export class BoardRenderer {
       this.targetX = b.cx + this.userPanOffset.x;
       this.targetY = b.cy - offsetCenterY / this.targetZoom + this.userPanOffset.y;
     } else {
-      let fx;
-      let fy;
-      if (this.focusTileId !== null && this.elapsed < this.focusUntil) {
-        const ft = this.game.state.tiles[this.focusTileId];
-        fx = ft ? ft.x : this.playerVisual[0].x;
-        fy = ft ? ft.y : this.playerVisual[0].y;
-      } else {
-        this.focusTileId = null;
-        const ap = this.game.state.currentPlayer;
-        fx = this.playerVisual[ap].x;
-        fy = this.playerVisual[ap].y;
-      }
+      const focusTile = this.elapsed < this.focusUntil ? this.game.state.tiles[this.focusTileId] : null;
+      if (!focusTile) this.focusTileId = null;
+      const playerIdx = this.game.state.currentPlayer;
+      const visual = this.playerVisual[playerIdx];
+      const fx = focusTile?.x ?? (visual.x + this.getPlayerTileOffset(playerIdx));
+      const fy = focusTile?.y ?? (visual.y - visual.hopZ + PLAYER_TOKEN_FOOT_OFFSET - this.getPlayerTokenHeight(playerIdx) / 2);
 
       const baseZoom = this.viewW < 640 ? 1.05 : 1.28;
       this.targetZoom = this.manualZoom
         ? Math.max(0.42, Math.min(2.6, this.manualZoom))
         : baseZoom;
 
-      let tx = fx + this.userPanOffset.x;
-      let ty = fy - offsetCenterY / this.targetZoom + this.userPanOffset.y;
-
-      // 跟隨鏡頭邊界夾限：避免停在北端起點時上方露出 35–40% 空藍海
-      if (!this.userPanOffset.x && !this.userPanOffset.y) {
-        const ib = this.getIslandBoundsForFollow();
-        const halfW = availW / (2 * this.targetZoom);
-        const halfH = availH / (2 * this.targetZoom);
-        const visMinX = ib.minX + Math.min(halfW, (ib.maxX - ib.minX) * 0.45);
-        const visMaxX = ib.maxX - Math.min(halfW, (ib.maxX - ib.minX) * 0.45);
-        const visMinY = ib.minY + Math.min(halfH, (ib.maxY - ib.minY) * 0.45);
-        const visMaxY = ib.maxY - Math.min(halfH, (ib.maxY - ib.minY) * 0.45);
-        tx = Math.max(visMinX, Math.min(visMaxX, fx));
-        ty = Math.max(visMinY, Math.min(visMaxY, fy)) - offsetCenterY / this.targetZoom;
-      }
-
-      this.targetX = tx;
-      this.targetY = ty;
+      this.targetX = fx + this.userPanOffset.x;
+      this.targetY = fy - offsetCenterY / this.targetZoom + this.userPanOffset.y;
     }
   }
 
@@ -449,7 +431,7 @@ export class BoardRenderer {
 
   update(dt) {
     this.updateCameraTarget();
-    const k = this.reducedMotion ? 1 : 1 - Math.exp(-7.5 * dt);
+    const k = this.cameraMode === 'follow' || this.reducedMotion ? 1 : 1 - Math.exp(-7.5 * dt);
     this.camX += (this.targetX - this.camX) * k;
     this.camY += (this.targetY - this.camY) * k;
     this.camZoom += (this.targetZoom - this.camZoom) * k;
@@ -721,6 +703,10 @@ export class BoardRenderer {
   animateHop(playerIdx, fromId, toId, durationMs = 220) {
     const fromT = this.game.state.tiles[fromId];
     const toT = this.game.state.tiles[toId];
+    if (this.cameraMode === 'follow' && playerIdx === this.game.state.currentPlayer) {
+      this.focusTileId = null;
+      this.userPanOffset = { x: 0, y: 0 };
+    }
     const pv = this.playerVisual[playerIdx];
     if (toT.x !== fromT.x) pv.facing = toT.x > fromT.x ? 1 : -1;
 
@@ -1051,13 +1037,9 @@ export class BoardRenderer {
       renderItems.push({ kind: 'building', sortY: t.hy, tile: t });
     }
 
-    const p0Pos = this.game.state.players[0].pos;
-    const p1Pos = this.game.state.players[1].pos;
-    const sameTile = p0Pos === p1Pos;
-
     for (let i = 0; i < 2; i++) {
       const pv = this.playerVisual[i];
-      const offsetX = sameTile ? (i === 0 ? -20 : 20) : 0;
+      const offsetX = this.getPlayerTileOffset(i);
       renderItems.push({
         kind: 'player',
         sortY: pv.y + 4,
@@ -1087,11 +1069,8 @@ export class BoardRenderer {
     const tinyFull = !isFollow && this.camZoom < 0.52;
     const activeIdx = this.game.state.currentPlayer;
     const activeTileId = tiles[this.game.activePlayer.pos].id;
-    const p0Pos = this.game.state.players[0].pos;
-    const p1Pos = this.game.state.players[1].pos;
-    const sameTile = p0Pos === p1Pos;
     const apv = this.playerVisual[activeIdx];
-    const axOffset = sameTile ? (activeIdx === 0 ? -20 : 20) : 0;
+    const axOffset = this.getPlayerTileOffset(activeIdx);
 
     // 4a. 建立標籤候選清單與精簡防遮蔽文案
     const grandShort = { mall: '購', museum: '博', park: '樂' };
@@ -1561,8 +1540,7 @@ export class BoardRenderer {
       this.npcAnimationState = null;
       this.npcVisualGame = this.game;
     }
-    const { tiles, players } = this.game.state;
-    const sameTile = players[0].pos === players[1].pos;
+    const { tiles } = this.game.state;
     const now = performance.now();
 
     for (const npc of this.npcAnimationState ?? this.game.state.npcs) {
@@ -1572,7 +1550,7 @@ export class BoardRenderer {
       const attached = npc.playerIdx !== null;
       const tile = tiles[npc.tileId];
       const car = this.playerVisual[npc.playerIdx];
-      const offset = sameTile ? (npc.playerIdx === 0 ? -20 : 20) : 0;
+      const offset = attached ? this.getPlayerTileOffset(npc.playerIdx) : 0;
       const direction = npc.playerIdx === 1 ? 1 : -1;
       const x = attached ? car.x + offset + direction * 34 : tile.x;
       const y = attached ? car.y - car.hopZ - 50 : tile.y - 23;
@@ -1620,10 +1598,10 @@ export class BoardRenderer {
   drawPlayerToken(ctx, item) {
     const p = this.game.state.players[item.idx];
     const img = this.assets.vehicles[p.vehicle];
-    if (!img || !img.complete) return;
+    if (!img?.naturalWidth) return;
 
-    const w = 58;
-    const h = (img.naturalHeight / img.naturalWidth) * w;
+    const w = PLAYER_TOKEN_WIDTH;
+    const h = this.getPlayerTokenHeight(item.idx);
 
     ctx.save();
     const shScale = Math.max(0.55, 1 - item.hopZ / 60);
@@ -1641,7 +1619,7 @@ export class BoardRenderer {
     ctx.translate(item.drawX, item.drawY - item.hopZ);
     // 新版 Q 版開車／騎車素材朝向左前方，向右移動時水平翻轉
     if (item.facing > 0) ctx.scale(-1, 1);
-    ctx.drawImage(img, -w / 2, -h + 6, w, h);
+    ctx.drawImage(img, -w / 2, -h + PLAYER_TOKEN_FOOT_OFFSET, w, h);
     ctx.restore();
   }
 
