@@ -11,7 +11,7 @@
  *              「減少動畫」切換、清楚顯示當前視角（「全觀中」／「跟隨中」）與「今日 3/3」、
  *              換回合清空舊骰面、固定分頁列不隨內文捲走。
  */
-import { BUILDING_STAGES, FACTORY_CONFIG, GRAND_BUILDINGS_CONFIG, PLAYERS_CONFIG, SEASON_CONFIG } from '../data/playersConfig.js';
+import { BUILDING_STAGES, FACTORY_CONFIG, GRAND_BUILDINGS_CONFIG, PLAYERS_CONFIG, SEASON_CONFIG, NPC_CONFIG, ITEM_SHOP, ITEM_LABELS, STOCK_LISTINGS, STOCK_LOT_SIZE, LOTTERY } from '../data/playersConfig.js';
 import { CHARACTER_PROFILES } from '../data/cardsData.js';
 import { audioFx } from '../engine/audioFx.js';
 import { readLocalFilesAndZips, matchLocalExifToStagedPhotos } from '../utils/photoExifMatcher.js';
@@ -40,8 +40,11 @@ export class UIController {
       bgmBtn: document.getElementById('btn-bgm'),
       muteBtn: document.getElementById('btn-mute'),
       goBtn: document.getElementById('btn-go'),
+      stockWindowBar: document.getElementById('stock-window-bar'),
+      stockWindowBtn: document.getElementById('btn-stock-window'),
+      itemsBtn: document.getElementById('btn-items'),
       diceResult: document.getElementById('dice-result'),
-      diceBtns: [...document.querySelectorAll('.dice-opt')],
+      diceBtns: [...document.querySelectorAll('.dice-opt[data-dice]')],
       turnTag: document.getElementById('turn-tag'),
       catchupBar: document.getElementById('catchup-bar'),
       catchupBtn: document.getElementById('btn-catchup'),
@@ -53,6 +56,8 @@ export class UIController {
 
     this.isBusy = false;
     this.toastTimer = null;
+    this.npcNoticeTimer = null;
+    this.npcNotice = document.getElementById('npc-notice');
     this._unsubGame = null;
     this._importStagingDraft = null;
     this._lastTurnOwnerKey = `${this.game.state.mode}:${this.game.state.currentPlayer}:${Boolean(this.game.state.pendingTurn)}`;
@@ -116,7 +121,20 @@ export class UIController {
   _bindGame(gameObj) {
     if (this._unsubGame) this._unsubGame();
     this.game = gameObj;
+    this.lastNpcDeparture = gameObj.state.npcDeparture?.turnId;
+    clearTimeout(this.npcNoticeTimer);
+    this.npcNotice?.classList.remove('show');
     this._unsubGame = this.game.onChange(() => this.updateHUD());
+  }
+
+  showNpcDeparture() {
+    const departure = this.game.state.npcDeparture;
+    if (!this.npcNotice || !departure || departure.turnId === this.lastNpcDeparture) return;
+    this.lastNpcDeparture = departure.turnId;
+    this.npcNotice.textContent = `${NPC_CONFIG[departure.id].name}已離開，飄往棋盤的新位置。`;
+    this.npcNotice.classList.add('show');
+    clearTimeout(this.npcNoticeTimer);
+    this.npcNoticeTimer = setTimeout(() => this.npcNotice.classList.remove('show'), 3600);
   }
 
   isOnline() {
@@ -142,6 +160,10 @@ export class UIController {
 
   bindUI() {
     this.el.goBtn.addEventListener('click', () => this.handleRoll());
+    document.getElementById('btn-lottery').addEventListener('click', () => this.openLotteryHistory());
+    document.getElementById('btn-stocks').addEventListener('click', () => this.openStockMarketModal());
+    this.el.stockWindowBtn.addEventListener('click', () => this.openStockMarketModal());
+    this.el.itemsBtn.addEventListener('click', () => this.openMovementItems());
 
     const onToggleCam = () => {
       const mode = this.renderer.toggleCameraMode();
@@ -224,6 +246,7 @@ export class UIController {
   }
 
   updateHUD() {
+    this.showNpcDeparture();
     const s = this.game.state;
     const isGuest = this.game.isGuestView();
     const isOnline = this.isOnline();
@@ -316,13 +339,24 @@ export class UIController {
     this.el.guestBanner.classList.toggle('show', showBanner);
 
     this.el.goBtn.disabled = this.isBusy || hasPending || !canAct || ap.rollsLeft <= 0;
+    this.el.itemsBtn.disabled = this.el.goBtn.disabled;
     if (isGuest) this.el.goBtn.textContent = '觀戰';
+    else if (s.stockWindow) this.el.goBtn.textContent = '待開盤';
     else if (onlineUnclaimed) this.el.goBtn.textContent = '待開局';
     else if (isOnline && !canAct && !hasPending && ap.rollsLeft > 0) this.el.goBtn.textContent = '等候';
     else if (isOnline && ap.rollsLeft <= 0 && !hasPending) this.el.goBtn.textContent = '明日';
     else if (hasPending) this.el.goBtn.textContent = '待決';
     else if (this.isBusy) this.el.goBtn.textContent = '...';
     else this.el.goBtn.textContent = 'GO';
+
+    const showWindow = Boolean(s.stockWindow && !this.isBusy);
+    const wasHidden = this.el.stockWindowBar.hidden;
+    this.el.stockWindowBar.hidden = !showWindow;
+    if (wasHidden !== this.el.stockWindowBar.hidden) setTimeout(() => this.syncSafeInsets(), 0);
+    if (showWindow) {
+      const player = s.players[this.game.stockWindowPlayer];
+      this.el.stockWindowBtn.textContent = isOnline ? '開盤前新聞交易' : `開盤前交易 · ${player?.name ?? ''}`;
+    }
 
     if (this.el.catchupBar) {
       const catchStatus = this.game.getCatchUpStatus(s.currentPlayer);
@@ -339,7 +373,9 @@ export class UIController {
 
     // 骰面顯示：只在當前待機且無待決回合時清空為「待擲骰」，避免殘留上一位點數造成誤導
     if (!this.isBusy) {
-      if (hasPending && s.pendingTurn.dice?.length) {
+      if (hasPending && s.pendingTurn.movementCard === 'stay') {
+        this.el.diceResult.textContent = '停留';
+      } else if (hasPending && s.pendingTurn.dice?.length) {
         this.renderDiceFaces(s.pendingTurn.dice, s.pendingTurn.sum);
       } else if (s.lastDice.length > 0 && s.lastDiceActor === s.currentPlayer) {
         this.renderDiceFaces(s.lastDice, s.lastDiceSum);
@@ -404,6 +440,41 @@ export class UIController {
   /**
    * 擲骰入口（原子化防連點／防搶骰 + 地圖上 3D 立體跳動骰子）
    */
+  async openMovementItems() {
+    if (this.el.itemsBtn.disabled) return;
+    const player = this.game.activePlayer;
+    const game = this.game;
+    const turnIsAvailable = () => this.game === game && this.game.activePlayer.id === player.id && !this.el.itemsBtn.disabled;
+    const card = await this.showModal({
+      html: `
+        <div class="wood-header"><h3>道具</h3></div>
+        <div class="wood-body">
+          <p>點券 <strong>${player.shopPoints}</strong> · 免過路費卡 <strong>${player.items.tollFree}</strong> 張</p>
+          <p>使用移動道具會消耗今天 1 次行動。</p>
+        </div>
+        <div class="wood-actions item-actions">
+          <button class="btn-sub" data-val="stay" ${player.items.stay > 0 ? '' : 'disabled'}>停留卡 ×${player.items.stay}</button>
+          <button class="btn-sub" data-val="chooseRoll" ${player.items.chooseRoll > 0 ? '' : 'disabled'}>選點數卡 ×${player.items.chooseRoll}</button>
+          <button class="btn-no" data-val="cancel">返回</button>
+        </div>`
+    });
+    if (card === 'cancel' || !turnIsAvailable()) return;
+    if (card === 'stay') return this.handleRoll(null, { movementCard: card });
+
+    const points = await this.showModal({
+      html: `
+        <div class="wood-header"><h3>選點數卡</h3></div>
+        <div class="wood-body"><p>選擇這回合要走幾格。</p></div>
+        <div class="wood-actions roll-point-actions">
+          ${[1,2,3,4,5,6].map(n => `<button class="btn-sub" data-val="${n}">${n} 格</button>`).join('')}
+          <button class="btn-no" data-val="cancel">取消</button>
+        </div>`
+    });
+    if (points !== 'cancel' && turnIsAvailable()) {
+      return this.handleRoll(null, { movementCard: card, points: Number(points) });
+    }
+  }
+
   async handleRoll(forcedDice = null, opts = {}) {
     if (this.isBusy || this.game.state.pendingTurn !== null) return null;
     if (!opts.bypassLock && !this.game.canActiveRoleAct()) {
@@ -416,7 +487,8 @@ export class UIController {
     if (this.isOnline()) {
       this.el.diceResult.classList.add('is-shaking');
       this.el.diceResult.innerHTML = `<span class="die-placeholder">擲骰中…</span>`;
-      const res = await this.online.dispatchAction('roll');
+      const res = await this.online.dispatchAction('roll', opts.movementCard
+        ? { movementCard: opts.movementCard, points: opts.points } : {});
       if (!res.ok) {
         this.el.diceResult.classList.remove('is-shaking');
         this.isBusy = false;
@@ -439,8 +511,14 @@ export class UIController {
 
     // 1. 地圖上實體 3D 彈跳骰子動畫（減少動畫／fast 時直接俐落落定；保證骰面=總數=步數=紀錄一致）
     const rm = this.renderer.reducedMotion || opts.fast;
+    this.renderer.npcAnimationState = pt.npcBefore?.map(npc => ({ ...npc })) ?? null;
     const startTile = this.game.state.tiles[pt.fromPos];
-    if (!rm) {
+    if (pt.movementCard === 'stay') {
+      this.el.diceResult.classList.remove('is-shaking');
+      this.el.diceResult.textContent = '停留';
+    } else if (pt.movementCard === 'chooseRoll') {
+      this.el.diceResult.classList.remove('is-shaking');
+    } else if (!rm) {
       this.el.diceResult.classList.add('is-shaking');
       this.el.diceResult.innerHTML = `<span class="die-placeholder">擲骰中…</span>`;
       await this.renderer.animateBoardDiceRoll(pt.dice, startTile.x, startTile.y, { fast: false });
@@ -449,16 +527,11 @@ export class UIController {
       this.el.diceResult.classList.remove('is-shaking');
       await this.renderer.animateBoardDiceRoll(pt.dice, startTile.x, startTile.y, { fast: Boolean(opts.fast) });
     }
-    this.renderDiceFaces(pt.dice, pt.sum);
+    if (pt.dice.length) this.renderDiceFaces(pt.dice, pt.sum);
 
     // 2. 沿玩家方向（廖順時針、冰逆時針）逐格移動動畫
     const hopMs = rm ? 22 : pt.path.length > 10 ? 140 : 205;
-    let curFrom = pt.fromPos;
-    for (const nextId of pt.path) {
-      audioFx.playHop();
-      await this.renderer.animateHop(pt.actorIdx, curFrom, nextId, hopMs);
-      curFrom = nextId;
-    }
+    await this.animateNpcPath(pt.actorIdx, pt.fromPos, pt.path, hopMs, pt);
 
     if (pt.startBonus > 0) {
       const st = this.game.state.tiles[0];
@@ -485,6 +558,30 @@ export class UIController {
   /**
    * 依序消化 `pendingTurn.stepQueue`，每完成一步即寫回（本機存檔 / 線上伺服器結算）。
    */
+  async animateNpcPath(actorIdx, from, path, hopMs, movement) {
+    const snapshot = movement.npcBefore?.map(npc => ({ ...npc })) ?? null;
+    this.renderer.npcAnimationState = snapshot;
+    try {
+      for (const tileId of path) {
+        audioFx.playHop();
+        await this.renderer.animateHop(actorIdx, from, tileId, hopMs);
+        from = tileId;
+        for (const update of movement.npcMoves ?? []) {
+          if (update.tileId !== tileId) continue;
+          const npc = snapshot?.find(entry => entry.id === update.id);
+          if (!npc) continue;
+          if (npc.playerIdx !== null && npc.playerIdx !== update.playerIdx) {
+            const name = this.game.state.players[update.playerIdx].name;
+            this.showToast(`${NPC_CONFIG[npc.id].name}轉移到${name}。`);
+          }
+          Object.assign(npc, { tileId: null, playerIdx: update.playerIdx, turnsLeft: update.turnsLeft });
+        }
+      }
+    } finally {
+      this.renderer.npcAnimationState = null;
+    }
+  }
+
   async processPendingQueue(opts = {}) {
     const pt = this.game.state.pendingTurn;
     if (!pt) {
@@ -522,6 +619,7 @@ export class UIController {
     this.isBusy = false;
     this.updateHUD();
 
+    if (!opts.skipModals && this.game.state.stockWindow) await this.openStockMarketModal();
     if (!opts.skipModals && endInfo.newDayTriggered) {
       await this.showNewDayModal(endInfo);
     }
@@ -541,8 +639,146 @@ export class UIController {
     return res;
   }
 
+  async executeItemDecision(step, player) {
+    const turnId = this.game.state.pendingTurn.turnId;
+    const shop = step.kind === 'shopVisit';
+    const tile = this.game.state.tiles[step.tileId];
+    let decision;
+    if (shop) {
+      decision = await this.showModal({
+        html: `
+          <div class="wood-header"><h3>新竹城隍廟道具商店</h3></div>
+          <div class="wood-body dialog-with-art">
+            <img class="modal-building" src="${this.assetSrcs.specialBuildings.stall}" alt="城隍廟旁的紅白棚道具攤" />
+            <div class="dialog-copy"><p>剩餘 <strong>${player.shopPoints}</strong> 點券。這次到店可買一張。</p></div>
+          </div>
+          <div class="wood-actions item-actions">
+            ${Object.entries(ITEM_SHOP.prices).map(([key, price]) => `
+              <button class="btn-sub" data-val="${key}" ${player.shopPoints >= price ? '' : 'disabled'}>${ITEM_LABELS[key]} · ${price} 點</button>`).join('')}
+            <button class="btn-no" data-val="leave">離開</button>
+          </div>`
+      });
+    } else {
+      const price = this.game.getLandUpgradeCost(tile);
+      const canUpgrade = tile.owner === player.id && !tile.grandId && price > 0 && player.money >= price;
+      decision = await this.showModal({
+        html: `
+          <div class="wood-header"><h3>停留卡・${escapeHtml(tile.name)}</h3></div>
+          <div class="wood-body"><p>${canUpgrade ? '可以在自家土地做一次一般升級。' : '這回合在原地休息。'}</p></div>
+          <div class="wood-actions">
+            ${canUpgrade ? `<button class="btn-yes" data-val="upgrade">升級 $ ${price.toLocaleString()}</button>` : ''}
+            <button class="btn-no" data-val="rest">結束回合</button>
+          </div>`
+      });
+    }
+
+    const result = this.isOnline()
+      ? await this.online.dispatchAction(shop ? 'shopDecision' : 'stayDecision', { decision, turnId })
+      : { ok: shop ? this.game.resolveShopVisit(decision, turnId) : this.game.resolveStayDecision(decision, turnId) };
+    if (!result.ok) {
+      this.showToast(result.error || '目前無法完成選擇。');
+      return this.game.state.pendingTurn?.turnId === turnId ? null : { abort: true };
+    }
+    if (shop && decision !== 'leave') this.showToast(`已購買${ITEM_LABELS[decision]}`);
+    return result;
+  }
+
+  describeLotteryDraw(draw) {
+    if (!draw) return '尚無開獎紀錄。';
+    const tickets = draw.entries.flatMap((entry, playerIdx) => {
+      if (!entry) return [];
+      const name = escapeHtml(this.game.state.players[playerIdx].name);
+      return [`${name} ${entry.number} ${entry.prize ? `中 $${entry.prize.toLocaleString()}` : '未中獎'}`];
+    });
+    return `${escapeHtml(draw.period)} 期 · 開出 <strong>${draw.number}</strong>${tickets.length ? ` · ${tickets.join('／')}` : ''}`;
+  }
+
+  openLotteryHistory() {
+    if (this.isBusy) return;
+    const { history, tickets, lastDraw } = this.game.state.lottery;
+    const pending = tickets.flatMap((ticket, idx) => ticket
+      ? [`${escapeHtml(this.game.state.players[idx].name)}：${ticket.number}`]
+      : []);
+    const rows = history.map(entry => entry.type === 'draw'
+      ? `<li>${this.describeLotteryDraw(entry)}</li>`
+      : `<li>${escapeHtml(entry.period)} · ${escapeHtml(this.game.state.players[entry.playerIdx].name)}刮刮樂
+          ${entry.prize ? `中 $${entry.prize.toLocaleString()}` : '未中獎'}</li>`).join('');
+    return this.showModal({
+      html: `
+        <div class="wood-header"><h3>基隆彩券紀錄</h3></div>
+        <div class="wood-body">
+          <p>${this.describeLotteryDraw(lastDraw)}</p>
+          <p>${pending.length ? `待開獎：${pending.join(' ／ ')}` : '目前沒有待開獎彩券。'}</p>
+          ${rows ? `<ul class="lottery-result-list">${rows}</ul>` : ''}
+        </div>
+        <div class="wood-actions"><button class="btn-yes" data-val="close">返回棋盤</button></div>`
+    });
+  }
+
+  async executeLotteryVisit(step, player) {
+    const turnId = this.game.state.pendingTurn.turnId;
+    const ticket = this.game.state.lottery.tickets[player.id];
+    const canBuy = !ticket && player.money >= LOTTERY.ticketPrice;
+    const canScratch = step.scratchPrize === null && player.money >= LOTTERY.scratchPrice;
+    const choice = this.showModal({
+      html: `
+        <div class="wood-header"><h3>基隆廟口彩券行</h3></div>
+        <div class="wood-body">
+          <div class="dialog-with-art">
+            <img class="modal-building" src="${this.assetSrcs.specialBuildings.lottery}" alt="基隆彩券行" />
+            <div class="dialog-copy">
+              <p>遊戲現金 <strong>$${player.money.toLocaleString()}</strong></p>
+              <p>${step.scratchPrize === null ? '刮刮樂每次到店限一張。'
+                : step.scratchPrize > 0 ? `刮中 <strong>$${step.scratchPrize.toLocaleString()}</strong>，獎金已入帳。`
+                : '這張刮刮樂未中獎。'}</p>
+            </div>
+          </div>
+          <details>
+            <summary>刮刮樂獎金與機率</summary>
+            <p>${LOTTERY.scratchPrizes.map(({ prize, chance }) =>
+              `${prize ? `$${prize.toLocaleString()}` : '未中獎'} ${chance}%`).join(' · ')}</p>
+          </details>
+          <p>${ticket ? `已買號碼 <strong>${ticket.number}</strong>，換日開獎。`
+            : '二碼樂透全中 $6,000，只中末碼 $900。每期一張，換日開獎。'}</p>
+          ${ticket ? '' : `<div class="lottery-ticket-entry">
+            <label for="lottery-number">自選號碼</label>
+            <input id="lottery-number" type="text" inputmode="numeric" maxlength="2" placeholder="00–99" ${canBuy ? '' : 'disabled'} />
+            <button class="btn-sub" data-val="ticket" ${canBuy ? '' : 'disabled'}>自選 $${LOTTERY.ticketPrice}</button>
+            <button class="btn-sub" data-val="quick" ${canBuy ? '' : 'disabled'}>電選 $${LOTTERY.ticketPrice}</button>
+          </div>`}
+        </div>
+        <div class="wood-actions">
+          <button class="btn-sub" data-val="scratch" ${canScratch ? '' : 'disabled'}>買並刮開 $${LOTTERY.scratchPrice}</button>
+          <button class="btn-no" data-val="leave">離開彩券行</button>
+        </div>`
+    });
+    const input = this.el.modalBox.querySelector('#lottery-number');
+    const decision = await choice;
+    const digits = input?.value.trim();
+    if (decision === 'ticket' && !/^\d{2}$/.test(digits ?? '')) {
+      this.showToast('請輸入 00 到 99 的兩位數字。');
+      return null;
+    }
+    const number = decision === 'ticket' ? Number(digits) : null;
+    const result = this.isOnline()
+      ? await this.online.dispatchAction('lotteryDecision', { decision, turnId, number })
+      : { ok: this.game.resolveLotteryVisit(decision, turnId, number) };
+    if (!result.ok) {
+      this.showToast(result.error || '目前無法完成購票。');
+      return this.game.state.pendingTurn?.turnId === turnId ? null : { abort: true };
+    }
+    if (decision === 'ticket' || decision === 'quick') this.showToast('已購買二碼樂透，換日開獎。');
+    return result;
+  }
+
   async executePendingStep(step, actorIdx) {
     const actor = this.game.state.players[actorIdx];
+
+    if (step.kind === 'lotteryVisit') return this.executeLotteryVisit(step, actor);
+
+    if (step.kind === 'shopVisit' || step.kind === 'stayDecision') {
+      return this.executeItemDecision(step, actor);
+    }
 
     if (step.kind === 'passBy') {
       const evt = step.event;
@@ -726,12 +962,8 @@ export class UIController {
       if (this.isOnline()) {
         const out = await this._ackOnlineStep();
         if (out.dogAdvance) {
-          let from = out.dogAdvance.fromPos;
-          for (const nextId of out.dogAdvance.extraPath) {
-            audioFx.playHop();
-            await this.renderer.animateHop(actorIdx, from, nextId, this.renderer.reducedMotion ? 20 : 145);
-            from = nextId;
-          }
+          const adv = out.dogAdvance;
+          await this.animateNpcPath(actorIdx, adv.fromPos, adv.extraPath, this.renderer.reducedMotion ? 20 : 145, adv);
         }
         return out;
       }
@@ -740,12 +972,7 @@ export class UIController {
       if (step.effect?.type === 'advance') {
         const adv = this.game.applyDogAdvance(step.effect.steps);
         if (adv) {
-          let from = adv.fromPos;
-          for (const nextId of adv.extraPath) {
-            audioFx.playHop();
-            await this.renderer.animateHop(actorIdx, from, nextId, this.renderer.reducedMotion ? 20 : 145);
-            from = nextId;
-          }
+          await this.animateNpcPath(actorIdx, adv.fromPos, adv.extraPath, this.renderer.reducedMotion ? 20 : 145, adv);
         }
       }
       return null;
@@ -1008,9 +1235,9 @@ export class UIController {
         await this.showInfoDialog({
           title: `抵達 ${tile.name}`,
           sprite: this.assetSrcs.characters.tudigong,
-          badge: '道具發動',
+          badge: step.pay.npcProtection ? '土地公保護' : '道具發動',
           badgeClass: 'badge-green',
-          body: `這裡是 <strong>${escapeHtml(step.ownerName)}</strong> 的地產，自動使用「免過路費卡」省下 <strong>$${step.pay.originalToll.toLocaleString()}</strong>！`,
+          body: `這裡是 <strong>${escapeHtml(step.ownerName)}</strong> 的地產，${step.pay.npcProtection ? '土地公保護，' : '自動使用「免過路費卡」，'}省下 <strong>$${step.pay.originalToll.toLocaleString()}</strong>！`,
           yesText: '繼續玩'
         });
       } else {
@@ -1028,6 +1255,7 @@ export class UIController {
           body: `
             <p>停在 <strong>${escapeHtml(step.ownerName)}</strong> 的${venue}，已支付過路費 <strong>$${step.pay.paid.toLocaleString()}</strong>（物價 ×${this.game.priceIndex.toFixed(1)}）。</p>
             ${dateDiscHtml}
+            ${step.pay.withheld ? '<p>窮神扣留地產主的過路費收入。</p>' : ''}
             <p class="sub-hint">要不要順便挑戰景點問答賺回旅費？</p>
           `,
           yesText: '挑戰答題',
@@ -1205,7 +1433,8 @@ export class UIController {
 
   // ── 專用彈窗 ──
   showBuyLandDialog(tile, actor, quizDone = false) {
-    const canBuy = actor.money >= tile.price;
+    const purchaseCost = this.game.getLandPurchaseCost(tile, actor.id);
+    const canBuy = actor.money >= purchaseCost;
     const region = this.game.getRegionMeta(tile.region);
     return this.showModal({
       dismissable: false,
@@ -1217,7 +1446,7 @@ export class UIController {
         <div class="wood-body dialog-with-art">
           ${this.renderEmptyPlotArt()}
           <div class="dialog-copy">
-            <div class="meta-line">${region.name} · 地價 <strong class="gold-num">$${tile.price.toLocaleString()}</strong></div>
+            <div class="meta-line">${region.name} · 地價 <strong class="gold-num">$${purchaseCost.toLocaleString()}</strong></div>
             <p>${tile.desc}</p>
             <p class="sub-hint">${actor.name} 目前現金：<strong>$${actor.money.toLocaleString()}</strong>${quizDone ? '（已完成答題賺錢，請決定是否購買）' : ''}</p>
           </div>
@@ -1232,6 +1461,8 @@ export class UIController {
   }
 
   showBuildUpgradeDialog(tile, actor, justBought) {
+    const blocked = this.game.isNpcUpgradeBlocked(actor.id);
+    const npcHint = blocked ? '<p class="sub-hint">瘟神附身：本回合暫停升級。</p>' : '';
     const grandCtx = this.game.getGrandBuildOptions(tile.id, actor.id);
     if (grandCtx.existingGrand) {
       const gb = grandCtx.existingGrand;
@@ -1239,9 +1470,9 @@ export class UIController {
       const names = gb.tileIds.map((id) => this.game.state.tiles[id].shortName).join('＋');
       const upCost = this.game.getGrandUpgradeCost(gb.id);
       const facCost = this.game.getFactoryCost(tile);
-      const canUp = gb.level < cfg.maxLevel && actor.money >= upCost;
+      const canUp = !blocked && gb.level < cfg.maxLevel && actor.money >= upCost;
       const canFac = !tile.isFactory && actor.money >= facCost;
-      const canExpand = grandCtx.canExpandToPark && actor.money >= grandCtx.costs.expandPark;
+      const canExpand = !blocked && grandCtx.canExpandToPark && actor.money >= grandCtx.costs.expandPark;
       const expandNames = grandCtx.expandTileIds
         ? grandCtx.expandTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋')
         : '';
@@ -1252,6 +1483,7 @@ export class UIController {
           <div class="wood-header">
             <span class="modal-badge badge-gold">大型地標</span>
             <h3>${cfg.name}（Lv${gb.level}/${cfg.maxLevel}）</h3>
+            ${npcHint}
           </div>
           <div class="wood-body dialog-with-art">
             <img class="modal-building" src="${this.assetSrcs.specialBuildings[gb.type]}" alt="${cfg.name}" />
@@ -1284,9 +1516,9 @@ export class UIController {
     const upCost = this.game.getLandUpgradeCost(tile);
     const facCost = this.game.getFactoryCost(tile);
     const previewIdx = Math.min(4, Math.max(0, nextLv - 1));
-    const canUp = tile.level < 5 && actor.money >= upCost;
+    const canUp = !blocked && tile.level < 5 && actor.money >= upCost;
     const canFac = !tile.isFactory && actor.money >= facCost;
-    const canGrand = Boolean(grandCtx.pairTileIds || grandCtx.tripleTileIds || grandCtx.canExpandToPark);
+    const canGrand = Boolean(grandCtx.pairTileIds || grandCtx.tripleTileIds || (!blocked && grandCtx.canExpandToPark));
     const previewSrc = this.assetSrcs.buildings[previewIdx];
 
     let grandHintHtml = '';
@@ -1314,6 +1546,7 @@ export class UIController {
             ${tile.level < 5
               ? `<div class="meta-line">升級目標：<strong>Lv${nextLv} ${nextStage.name}</strong>（$${upCost.toLocaleString()}）</div>`
               : `<div class="meta-line">已達最高 <strong>Lv5 黃金摩天大樓</strong>！</div>`}
+            ${npcHint}
             <div class="meta-line">目前過路費：$${this.game.getTollAmount(tile).toLocaleString()}${tile.isFactory ? '（已觀光入股 ★）' : ''}</div>
             ${!tile.isFactory ? `<p class="sub-hint">也可選擇「觀光入股」（$${facCost.toLocaleString()}，不佔建築空地），每日領股利 $${FACTORY_CONFIG.dailyDividendBase} × 物價並享過路費 +${Math.round((FACTORY_CONFIG.tollBonusMult - 1) * 100)}%！</p>` : ''}
             ${grandHintHtml}
@@ -1334,11 +1567,12 @@ export class UIController {
     const pairNames = grandCtx.pairTileIds
       ? grandCtx.pairTileIds.map((id) => this.game.state.tiles[id].shortName).join('＋')
       : '';
-    const tripleIds = grandCtx.tripleTileIds || grandCtx.expandTileIds;
+    const canExpand = grandCtx.canExpandToPark && !this.game.isNpcUpgradeBlocked(actor.id);
+    const tripleIds = grandCtx.tripleTileIds || (canExpand ? grandCtx.expandTileIds : null);
     const tripleNames = tripleIds
       ? tripleIds.map((id) => this.game.state.tiles[id].shortName).join('＋')
       : '';
-    const isExpand = !grandCtx.tripleTileIds && grandCtx.canExpandToPark;
+    const isExpand = !grandCtx.tripleTileIds && canExpand;
     const parkCost = isExpand ? grandCtx.costs.expandPark : grandCtx.costs.park;
 
     const cards = [
@@ -1438,6 +1672,7 @@ export class UIController {
             冰冰 ${info.grandCounts[1]} 座 +$${(info.grandRevenue?.[1] || 0).toLocaleString()} ${m1}
           </div>
         ` : ''}
+        ${info.lotteryDraw?.entries.some(Boolean) ? `<div class="effect-pill">基隆樂透 ${this.describeLotteryDraw(info.lotteryDraw)}</div>` : ''}
         <p class="sub-hint">${SEASON_CONFIG.localDayPolicy}｜${SEASON_CONFIG.onlineDayPolicy}</p>
       `,
       yesText: '開始新一天'
@@ -1455,6 +1690,7 @@ export class UIController {
         <div class="effect-pill">
           廖老師 $${summary.p0Worth.toLocaleString()} ｜ 冰冰 $${summary.p1Worth.toLocaleString()}
         </div>
+        ${summary.stockValues ? `<p>其中股票市值：廖老師 $${summary.stockValues[0].toLocaleString()} ｜ 冰冰 $${summary.stockValues[1].toLocaleString()}</p>` : ''}
         <p class="sub-hint">已封存至名人堂並開啟「${summary.nextSeasonName}」！人物等級、經驗、印章、圖鑑與私人回憶皆永久保留。</p>
       `,
       yesText: '迎接新賽季'
@@ -3045,6 +3281,91 @@ export class UIController {
     };
   }
 
+  async openStockMarketModal() {
+    if (this.isBusy) return;
+    const game = this.game;
+    let scrollTop = 0;
+    while (this.game === game) {
+      const online = this.isOnline();
+      const { account, stockMarket, stockWindow } = game.state;
+      const playerIdx = !online && account.localHotseat
+        ? (stockWindow ? game.stockWindowPlayer : game.state.currentPlayer)
+        : game.state.players.findIndex(player => player.roleKey === account.activeRole);
+      const player = game.state.players[playerIdx];
+      const canTrade = game.canTradeStocks(playerIdx);
+      const date = game.currentDateString;
+      const money = amount => `$${amount.toLocaleString()}`;
+      const listingRows = Object.entries(STOCK_LISTINGS).map(([symbol, info]) => {
+        const quote = stockMarket[symbol];
+        const lots = player?.stockLots[symbol] || 0;
+        const lotPrice = quote.price * STOCK_LOT_SIZE;
+        const difference = quote.price - quote.previousPrice;
+        const pct = difference / quote.previousPrice * 100;
+        const direction = pct > 0 ? 'stock-up' : pct < 0 ? 'stock-down' : '';
+        const news = quote.news > 0 ? '下次偏多' : quote.news < 0 ? '下次偏空' : '';
+        return `
+          <div class="stock-market-row">
+            <div><strong>${symbol}</strong> · ${info.name}<small>${info.sector}${news ? ` · ${news}` : ''}</small></div>
+            <div><strong>${money(quote.price)}/股</strong> <small class="${direction}">${pct > 0 ? '+' : ''}${pct.toFixed(1)}%</small>
+              ${player ? `<small>持有 ${lots} 張</small>` : ''}</div>
+            <div class="stock-market-actions">
+              ${player ? `
+                <button class="btn-sub" aria-label="買進 ${symbol} 一張，${money(lotPrice)}" data-val="buy:${symbol}" ${canTrade && player.money >= lotPrice ? '' : 'disabled'}>買進</button>
+                <button class="btn-no" aria-label="賣出 ${symbol} 一張，${money(lotPrice)}" data-val="sell:${symbol}" ${canTrade && lots > 0 ? '' : 'disabled'}>賣出</button>
+              ` : ''}
+            </div>
+          </div>`;
+      }).join('');
+
+      const choice = this.showModal({
+        html: `
+          <div class="wood-header"><h3>台股交易所</h3></div>
+          <div class="wood-body stock-market-body">
+            <div class="stock-market-summary">
+              <strong>${date}</strong><span>遊戲模擬行情 · 每張 100 股</span>
+              ${player ? `<span>${escapeHtml(player.name)}現金 ${money(player.money)}</span><span>持股市值 ${money(game.getStockValue(playerIdx))}</span>` : ''}
+            </div>
+            ${stockWindow ? `<p class="effect-pill">${canTrade
+              ? '開盤前可按現價買賣一張，或略過。雙方完成後才會反映新聞。'
+              : '目前等候另一位玩家完成開盤前的交易。'}</p>`
+              : !canTrade ? '<p class="sub-hint">目前僅可查看報價。</p>' : ''}
+            ${listingRows}
+          </div>
+          <div class="wood-actions">
+            ${stockWindow && canTrade ? '<button class="btn-sub" data-val="pass">略過這次交易</button>' : ''}
+            <button class="btn-yes" data-val="close">返回棋盤</button>
+          </div>`
+      });
+      const body = this.el.modalBox.querySelector('.stock-market-body');
+      body.scrollTop = scrollTop;
+      const picked = await choice;
+      if (picked === 'close' || this.game !== game || this.isBusy) return;
+      scrollTop = body.scrollTop;
+      const [side, symbol] = picked.split(':');
+      const price = stockMarket[symbol]?.price;
+      const instruction = { symbol, side, price, date };
+      let dayInfo;
+      if (online) {
+        const outcome = await this.online.dispatchAction(stockWindow ? 'stockWindowDecision' : 'stockTrade',
+          stockWindow ? { ...instruction, windowId: stockWindow.id } : instruction);
+        dayInfo = outcome.dayInfo;
+        if (!outcome.ok) {
+          this.showToast(outcome.error || '交易未完成。');
+          await this.online.refreshState();
+        }
+      } else if (stockWindow) {
+        dayInfo = game.resolveStockWindow(playerIdx, stockWindow.id, instruction);
+        if (!dayInfo) this.showToast('交易未完成，請確認現金、報價或持股。');
+      } else if (!game.tradeStock(playerIdx, symbol, side, price, date)) {
+        this.showToast('交易未完成，請查看最新報價。');
+      }
+      if (this.isBusy || this.el.modalBackdrop.classList.contains('open')) return;
+      if (dayInfo?.newDayTriggered) await this.showNewDayModal(dayInfo);
+      if (dayInfo?.seasonSummary) await this.showSeasonChampionModal(dayInfo.seasonSummary);
+      if (stockWindow && !game.state.stockWindow) return;
+    }
+  }
+
   openMobileMenuModal() {
     const rm = Boolean(this.game.state.settings?.reducedMotion);
     const muted = audioFx.muted;
@@ -3063,6 +3384,8 @@ export class UIController {
           <button class="btn-wood-opt" id="mm-mem">旅行回憶題</button>
           <button class="btn-wood-opt" id="mm-acc">帳號與連線</button>
           <button class="btn-wood-opt" id="mm-log">冒險紀錄</button>
+          <button class="btn-wood-opt" id="mm-lottery">彩券紀錄</button>
+          <button class="btn-wood-opt" id="mm-stock">台股交易所</button>
           <button class="btn-wood-opt" id="mm-sea">賽季與換日</button>
           <button class="btn-wood-opt" id="mm-motion">${rm ? '動畫：已減量' : '動畫：標準'}</button>
           <button class="btn-wood-opt" id="mm-bgm">${bgmOn ? '音樂：開啟' : '音樂：關閉'}</button>
@@ -3079,6 +3402,8 @@ export class UIController {
     document.getElementById('mm-mem').onclick = () => this.openMemoriesModal();
     document.getElementById('mm-acc').onclick = () => this.openAccountModal();
     document.getElementById('mm-log').onclick = () => this.openLogModal();
+    document.getElementById('mm-lottery').onclick = () => this.openLotteryHistory();
+    document.getElementById('mm-stock').onclick = () => this.openStockMarketModal();
     document.getElementById('mm-sea').onclick = () => this.openSeasonModal();
     document.getElementById('mm-attr').onclick = () => this.openAttractionsModal();
     document.getElementById('mm-pwa')?.addEventListener('click', () => this.triggerPwaInstall());
@@ -3755,6 +4080,7 @@ export class UIController {
           觀光股利：廖 +$${div0.toLocaleString()} ／ 冰 +$${div1.toLocaleString()}
           ${gr0 || gr1 ? `<br/>地標營運：廖 +$${gr0.toLocaleString()} ／ 冰 +$${gr1.toLocaleString()}` : ''}
           ${itemParts.length ? `<br/>博物館研發：${itemParts.join('、')}` : ''}
+          ${r.lotteryDraw?.entries.some(Boolean) ? `<br/>基隆樂透：${this.describeLotteryDraw(r.lotteryDraw)}` : ''}
           <br/>物價指數：×${Number(r.prevPriceIndex || 1).toFixed(1)} → ×${Number(r.newPriceIndex || 1).toFixed(1)}
         </div>`;
     }

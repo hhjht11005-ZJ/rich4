@@ -60,6 +60,8 @@
             <button id="btn-memories" class="mini-btn" type="button">回憶</button>
             <button id="btn-account" class="mini-btn" type="button">帳號</button>
             <button id="btn-log" class="mini-btn" type="button">紀錄</button>
+            <button id="btn-lottery" class="mini-btn" type="button">彩券</button>
+            <button id="btn-stocks" class="mini-btn" type="button">台股</button>
             <button id="btn-season" class="mini-btn" type="button">賽季</button>
             <button id="btn-motion" class="mini-btn" type="button">動畫</button>
             <button id="btn-bgm" class="mini-btn" type="button" title="背景音樂開關">音樂</button>
@@ -92,6 +94,9 @@
 
     <!-- 底部置中控制區 -->
     <footer id="hud-bottom">
+      <div id="stock-window-bar" class="catchup-bar" hidden>
+        <button id="btn-stock-window" class="btn-catchup" type="button">新聞交易</button>
+      </div>
       <div id="catchup-bar" class="catchup-bar" hidden>
         <button id="btn-catchup" class="btn-catchup" type="button">🏮 土地公應援（落後可自願領取）</button>
       </div>
@@ -102,6 +107,7 @@
           <button class="dice-opt" data-dice="2" type="button">2骰<small>2</small></button>
           <button class="dice-opt" data-dice="3" type="button">3骰<small>1</small></button>
         </div>
+        <button id="btn-items" class="dice-opt" type="button">道具</button>
         <button id="btn-go" type="button">GO</button>
         <div id="dice-result" aria-live="polite"><span class="die-placeholder">待擲骰</span></div>
       </div>
@@ -112,6 +118,7 @@
       <div id="modal-box"></div>
     </div>
 
+    <div id="npc-notice" role="status" aria-live="polite"></div>
     <div id="toast-msg" role="status" aria-live="polite"></div>
   </div>
 

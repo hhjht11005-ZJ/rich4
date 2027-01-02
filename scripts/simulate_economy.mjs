@@ -162,7 +162,10 @@ function simulateGame({ policy = 'balanced', enableCatchUp = false, days = DAYS 
       }
 
       if (gs.state.players[0].bankrupt || gs.state.players[1].bankrupt) bankruptCount += 1;
-      const dayInfo = gs.completePendingTurn();
+      let dayInfo = gs.completePendingTurn();
+      while (gs.state.stockWindow) {
+        dayInfo = gs.resolveStockWindow(gs.stockWindowPlayer, gs.state.stockWindow.id, { side: 'pass' });
+      }
       if (dayInfo?.newDayTriggered) {
         totalDividends[0] += dayInfo.dividends[0];
         totalDividends[1] += dayInfo.dividends[1];

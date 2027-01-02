@@ -8,10 +8,7 @@ import re
 from pathlib import Path
 from PIL import Image
 
-REPO_DIR = Path("/home/antigravity/hhjht11005-ZJ/rich4")
-ARTIFACT_HTML = Path(
-    "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/5ce51531-ba0b-4e19-9509-0f60066daf98/taiwan-rich4-draft.html"
-)
+REPO_DIR = Path(__file__).resolve().parent.parent
 DIST_HTML = REPO_DIR / "dist" / "taiwan-rich4-standalone.html"
 
 JS_ORDER = [
@@ -59,7 +56,7 @@ def main() -> None:
         ],
         "specialBuildings": {
             name: img_to_webp_data_uri(assets_dir / "buildings" / f"{name}.png", quality=94)
-            for name in ("mall", "museum", "park")
+            for name in ("mall", "museum", "park", "stall", "lottery")
         },
         "characters": {
             name: img_to_webp_data_uri(assets_dir / "characters" / f"{name}.png", quality=90)
@@ -111,11 +108,9 @@ def main() -> None:
 
     DIST_HTML.parent.mkdir(parents=True, exist_ok=True)
     DIST_HTML.write_text(html_out, encoding="utf-8")
-    ARTIFACT_HTML.write_text(html_out, encoding="utf-8")
 
     size_kb = DIST_HTML.stat().st_size / 1024
     print(f"Built standalone HTML: {DIST_HTML} ({size_kb:.1f} KB)")
-    print(f"Copied to artifact:    {ARTIFACT_HTML} ({ARTIFACT_HTML.stat().st_size / 1024:.1f} KB)")
 
 
 if __name__ == "__main__":

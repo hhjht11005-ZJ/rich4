@@ -419,6 +419,90 @@ body {
   max-width: 100%;
 }
 
+#btn-items {
+  font-weight: 800;
+}
+
+.item-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.item-actions button {
+  min-width: 0;
+  min-height: 44px;
+}
+
+.lottery-ticket-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.lottery-ticket-entry input {
+  width: 55px;
+  min-height: 42px;
+  padding: 4px;
+  border: 2px solid var(--wood-mid);
+  border-radius: 6px;
+  background: #fff9e9;
+  color: #3b200b;
+  font: inherit;
+  text-align: center;
+}
+
+.lottery-result-list {
+  padding-inline-start: 18px;
+  margin: 6px 0 0;
+}
+
+.stock-market-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-market-row {
+  display: grid;
+  grid-template-columns: minmax(82px, 1fr) minmax(66px, auto) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 0;
+  border-bottom: 1px solid #bda575;
+  font-variant-numeric: tabular-nums;
+}
+
+.stock-market-row small {
+  display: block;
+  color: #61401f;
+  line-height: 1.35;
+}
+
+.stock-market-row .stock-up { color: #a22826; }
+.stock-market-row .stock-down { color: #17603c; }
+
+.stock-market-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.stock-market-actions button {
+  min-width: 44px;
+  min-height: 40px;
+  padding: 4px;
+  font-size: 12px;
+}
+
+.roll-point-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .turn-tag {
   padding: 6px 9px;
   border-radius: 8px;
@@ -1560,6 +1644,7 @@ body {
 .log-date { border-left-color: var(--yes-pink); }
 
 /* Toast（移到 HUD 下方安全位置，不遮住中央起點或棋子） */
+#npc-notice,
 #toast-msg {
   position: fixed;
   bottom: 78px;
@@ -1580,6 +1665,12 @@ body {
   text-align: center;
 }
 
+#npc-notice {
+  top: 28%;
+  bottom: auto;
+}
+
+#npc-notice.show,
 #toast-msg.show {
   opacity: 1;
   transform: translate(-50%, 0);
@@ -1797,7 +1888,9 @@ body {
   }
 
   .control-dock {
-    padding: 4px 7px;
+    padding: 4px 5px;
+    flex-wrap: wrap;
+    justify-content: center;
   }
 
   #btn-go {

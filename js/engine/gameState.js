@@ -18,7 +18,13 @@ import {
   LEVEL_THRESHOLDS,
   SEASON_CONFIG,
   CATCH_UP_CONFIG,
-  DATE_BOND_LEVELS
+  DATE_BOND_LEVELS,
+  NPC_CONFIG,
+  ITEM_LABELS,
+  ITEM_SHOP,
+  STOCK_LISTINGS,
+  STOCK_LOT_SIZE,
+  LOTTERY
 } from '../data/playersConfig.js';
 import {
   CHANCE_CARDS,
@@ -60,10 +66,23 @@ function makeSeasonName(baseStr, offsetDays) {
   return `${year} 年 ${month} 月賽季`;
 }
 
+function initialStockMarket() {
+  return Object.fromEntries(Object.entries(STOCK_LISTINGS).map(([symbol, { initialPrice }]) => [
+    symbol, { price: initialPrice, previousPrice: initialPrice, news: 0 }
+  ]));
+}
+
+function chooseNpcTile(tiles, players, npcs) {
+  const occupied = new Set([...players.map(p => p.pos), ...npcs.map(npc => npc.tileId)]);
+  const available = tiles.filter(tile => !occupied.has(tile.id));
+  return available[Math.floor(Math.random() * available.length)].id;
+}
+
 export class GameState {
   constructor(options = {}) {
     this.listeners = new Set();
     this.persistLocal = options.persistLocal !== false;
+    this.lotteryRandomInt = options.lotteryRandomInt ?? (max => Math.floor(Math.random() * max));
     this.state = this.createInitialState();
     if (this.persistLocal) this.load();
   }
@@ -93,7 +112,9 @@ export class GameState {
         // 等級與經驗值跨季永久保留（使用者拍板規則 #2）
         xp: keep?.xp || 0,
         level: keep?.level || 1,
-        items: { ...cfg.initialItems },
+        items: { stay: 0, chooseRoll: 0, ...cfg.initialItems },
+        shopPoints: 0,
+        stockLots: {},
         quote: cfg.quotes[0],
         stamps: keep?.stamps ? [...keep.stamps] : [],
         quizAnswered: keep?.quizAnswered || 0,
@@ -105,8 +126,18 @@ export class GameState {
       };
     });
 
+    const npcs = [];
+    for (const id of Object.keys(NPC_CONFIG)) {
+      npcs.push({ id, tileId: chooseNpcTile(tiles, players, npcs), playerIdx: null, turnsLeft: 0, freeToll: false });
+    }
+
     return {
       version: 2,
+      stockMarket: initialStockMarket(),
+      stockWindow: null,
+      lottery: { tickets: [null, null], history: [], lastDraw: null },
+      npcs,
+      npcDeparture: null,
       mode: 'local', // local | online
       seasonStartDate: startDate,
       seasonId,
@@ -207,6 +238,9 @@ export class GameState {
     this.state = {
       ...base,
       ...cloned,
+      lottery: { ...base.lottery, ...cloned.lottery },
+      stockMarket: { ...base.stockMarket, ...cloned.stockMarket },
+      npcs: Array.isArray(cloned.npcs) ? cloned.npcs : [],
       tiles: freshTiles,
       grandBuildings: cloned.grandBuildings && typeof cloned.grandBuildings === 'object' ? cloned.grandBuildings : {},
       settings: { reducedMotion: false, ...(cloned.settings || {}) },
@@ -232,7 +266,9 @@ export class GameState {
       p.color = cfg.color;
       p.laps = p.laps || 0;
       p.stamps = Array.isArray(p.stamps) ? p.stamps : [];
-      p.items = { dice2: 0, dice3: 0, tollFree: 0, ...(p.items || {}) };
+      p.items = { dice2: 0, dice3: 0, tollFree: 0, stay: 0, chooseRoll: 0, ...(p.items || {}) };
+      p.shopPoints ??= 0;
+      p.stockLots ??= {};
       p.catchUpUsedToday = Boolean(p.catchUpUsedToday);
     });
     if (!silent) {
@@ -264,6 +300,9 @@ export class GameState {
         this.state = {
           ...this.state,
           ...parsed,
+          lottery: { ...this.state.lottery, ...parsed.lottery },
+          stockMarket: { ...initialStockMarket(), ...parsed.stockMarket },
+          npcs: Array.isArray(parsed.npcs) ? parsed.npcs : this.state.npcs,
           tiles: freshTiles,
           grandBuildings: parsed.grandBuildings && typeof parsed.grandBuildings === 'object' ? parsed.grandBuildings : {},
           settings: { reducedMotion: false, ...(parsed.settings || {}) },
@@ -280,6 +319,9 @@ export class GameState {
           p.direction = PLAYERS_CONFIG[idx].direction;
           p.directionLabel = PLAYERS_CONFIG[idx].directionLabel;
           p.shortName = PLAYERS_CONFIG[idx].shortName;
+          p.items = { stay: 0, chooseRoll: 0, ...(p.items || {}) };
+          p.shopPoints ??= 0;
+          p.stockLots ??= {};
           p.laps = p.laps || 0;
           p.catchUpUsedToday = Boolean(p.catchUpUsedToday);
         });
@@ -299,6 +341,7 @@ export class GameState {
   }
 
   canActiveRoleAct() {
+    if (this.state.stockWindow) return false;
     const acc = this.state.account;
     if (acc.activeRole === 'guest') return false;
     if (this.state.mode === 'online') {
@@ -338,7 +381,8 @@ export class GameState {
       champion: isTie ? '雙人平手' : curWinner.name,
       netWorth: isTie ? p0Worth : Math.max(p0Worth, p1Worth),
       p0Worth,
-      p1Worth
+      p1Worth,
+      stockValues: this.state.players.map(player => this.getStockValue(player.id))
     };
 
     let nextStartDate = this.state.seasonStartDate || SEASON_CONFIG.startDate;
@@ -371,7 +415,11 @@ export class GameState {
       stats: { totalMoves: this.state.stats.totalMoves }
     };
 
+    const departure = this.state.npcDeparture;
+    const { history, lastDraw } = this.state.lottery;
     this.state = this.createInitialState(keep, nextStartDate);
+    Object.assign(this.state.lottery, { history, lastDraw });
+    this.state.npcDeparture = departure;
     this.addLog(
       `賽季結算！「${record.seasonName}」冠軍：${record.champion}（總資產 $${record.netWorth.toLocaleString()}）。等級／經驗／印章／圖鑑／回憶已保留，開啟「${this.state.seasonName}」！`,
       'gold'
@@ -462,13 +510,61 @@ export class GameState {
     return true;
   }
 
+  getAttachedNpc(playerIdx) {
+    if (playerIdx !== null && playerIdx !== undefined) return this.state.npcs.find(npc => npc.playerIdx === playerIdx);
+  }
+
+  getLandPurchaseCost(tile, playerIdx) {
+    return Math.round(tile.price * (NPC_CONFIG[this.getAttachedNpc(playerIdx)?.id]?.buildDiscount ?? 1));
+  }
+
+  isNpcUpgradeBlocked(playerIdx) {
+    return this.state.pendingTurn?.actorIdx === playerIdx && Boolean(this.state.pendingTurn.npcUpgradeBlocked);
+  }
+
+  _visitNpcTile(tileId, actorIdx, turn) {
+    const attached = this.getAttachedNpc(actorIdx);
+    if (attached?.id === 'bad' && this.state.tiles[tileId].owner === actorIdx) {
+      turn.npcUpgradeBlocked = true;
+    }
+    if (attached) return;
+    const npc = this.state.npcs.find(candidate => candidate.tileId === tileId);
+    if (!npc) return;
+    const config = NPC_CONFIG[npc.id];
+    Object.assign(npc, { tileId: null, playerIdx: actorIdx, turnsLeft: config.turns, freeToll: Boolean(config.freeToll) });
+    this.markCharacterMet(npc.id === 'bad' ? 'villain' : npc.id);
+    this.addLog(`${config.name}開始跟隨${this.state.players[actorIdx].name}（${npc.turnsLeft} 回合）。`, 'info');
+    turn.npcMoves.push({ tileId, id: npc.id, playerIdx: actorIdx, turnsLeft: npc.turnsLeft });
+  }
+
+  _resolveNpcPassBy(actorIdx, tileId, turn, opts) {
+    const otherIdx = 1 - actorIdx;
+    const actorNpc = this.getAttachedNpc(actorIdx);
+    const otherNpc = this.getAttachedNpc(otherIdx);
+    const ids = [actorNpc?.id, otherNpc?.id];
+    let mood = opts.forcePassMood;
+    if (!mood && ids.includes('tudigong')) mood = 'happy';
+    if (!mood && ids.includes('bad')) mood = Math.random() < NPC_CONFIG.bad.quarrelChance ? 'quarrel' : 'happy';
+    const event = this.triggerPassByEvent(mood, opts.forcePassAmount, false);
+    const transferable = actorNpc || otherNpc;
+    if (Boolean(actorNpc) !== Boolean(otherNpc) && NPC_CONFIG[transferable.id].negative && !turn.npcTransferred) {
+      transferable.playerIdx = 1 - transferable.playerIdx;
+      turn.npcTransferred = true;
+      const name = NPC_CONFIG[transferable.id].name;
+      const nextName = this.state.players[transferable.playerIdx].name;
+      this.addLog(`${name}轉移到${nextName}。`, 'info');
+      turn.npcMoves.push({ tileId, id: transferable.id, playerIdx: transferable.playerIdx, turnsLeft: transferable.turnsLeft });
+    }
+    return { kind: 'passBy', event, atPos: tileId };
+  }
+
   /**
    * 原子化開始一回合（P0 #2 核心）：
    * 一次決定骰子、移動路徑、更新最終位置、結算「經過起點 / 擦身事件 / 機會 / 新聞 / 過路費」，
    * 並將待決彈窗佇列寫入 `pendingTurn` 持久化，任何時刻重新整理都能無縫續玩且不重複扣款！
    */
   beginTurnRoll(forcedDice = null, opts = {}) {
-    if (this.state.pendingTurn !== null) return null; // 防止重複提交或搶骰
+    if (this.state.stockWindow || this.state.pendingTurn !== null) return null; // 防止重複提交或搶骰
     if (!opts.bypassLock && !this.canActiveRoleAct()) return null;
 
     const actorIdx = this.state.currentPlayer;
@@ -476,21 +572,25 @@ export class GameState {
     const other = this.state.players[1 - actorIdx];
     if (actor.rollsLeft <= 0) return null;
 
-    let count = this.state.selectedDiceCount;
-    if (forcedDice && Array.isArray(forcedDice)) {
+    const card = opts.movementCard ?? null;
+    if (card !== null && !this.canUseMovementCard(card, opts.points, actorIdx)) return null;
+    let count = card ? 1 : this.state.selectedDiceCount;
+    if (!card && Array.isArray(forcedDice)) {
       count = forcedDice.length;
     }
-    if (count === 2 && !forcedDice) {
+    if (!card && count === 2 && !forcedDice) {
       if (actor.items.dice2 > 0) actor.items.dice2 -= 1;
       else count = 1;
-    } else if (count === 3 && !forcedDice) {
+    } else if (!card && count === 3 && !forcedDice) {
       if (actor.items.dice3 > 0) actor.items.dice3 -= 1;
       else count = 1;
     }
 
-    const dice = forcedDice
-      ? forcedDice.slice()
-      : Array.from({ length: count }, () => 1 + Math.floor(Math.random() * 6));
+    let dice;
+    if (card === 'stay') dice = [];
+    else if (card === 'chooseRoll') dice = [opts.points];
+    else dice = forcedDice ? forcedDice.slice() : Array.from({ length: count }, () => 1 + Math.floor(Math.random() * 6));
+    if (card) actor.items[card] -= 1;
     const sum = dice.reduce((a, b) => a + b, 0);
 
     const dir = actor.direction; // +1 順時針（廖老師），-1 逆時針（冰冰）
@@ -499,7 +599,23 @@ export class GameState {
     for (let s = 1; s <= sum; s++) {
       path.push((fromPos + dir * s + 36 * 4) % 36);
     }
-    const toPos = path[path.length - 1];
+    const toPos = path.at(-1) ?? fromPos;
+    if (!this.state.npcs.length) {
+      for (const id of Object.keys(NPC_CONFIG)) {
+        this.state.npcs.push({
+          id, tileId: chooseNpcTile(this.state.tiles, this.state.players, this.state.npcs),
+          playerIdx: null, turnsLeft: 0, freeToll: false
+        });
+      }
+    }
+    this.state.npcDeparture = null;
+    const initialNpc = this.getAttachedNpc(actorIdx);
+    const npcTurn = { npcBefore: deepClone(this.state.npcs), npcMoves: [], npcAtStart: initialNpc?.id ?? null };
+    if (initialNpc?.id === 'qiongshen') {
+      const fee = Math.min(actor.money, NPC_CONFIG.qiongshen.maintenance);
+      actor.money -= fee;
+      if (fee) this.addLog(`${actor.name}支付窮神維修費 $${fee}。`, 'bad');
+    }
 
     // 立即寫入擲骰結果與最終位置（重載不會瞬移回原地或吃掉進度）
     actor.rollsLeft -= 1;
@@ -508,49 +624,42 @@ export class GameState {
     this.state.lastDice = dice;
     this.state.lastDiceSum = sum;
     this.state.lastDiceActor = actorIdx;
-    this.state.stats.totalMoves += 1;
+    if (card !== 'stay') this.state.stats.totalMoves += 1;
     this.rotateQuote(actorIdx);
     this.addLog(
-      `${actor.name}（${actor.directionLabel}）擲出 ${dice.join(' + ')} = ${sum} 步（今日剩 ${actor.rollsLeft}/${PLAYERS_CONFIG[actorIdx].rollsPerDay} 次）`,
+      card ? `${actor.name}使用「${ITEM_LABELS[card]}」${sum ? `前進 ${sum} 步` : '原地停留'}（今日剩 ${actor.rollsLeft} 次）。`
+        : `${actor.name}（${actor.directionLabel}）擲出 ${dice.join(' + ')} = ${sum} 步（今日剩 ${actor.rollsLeft}/${PLAYERS_CONFIG[actorIdx].rollsPerDay} 次）`,
       'move'
     );
 
     const stepQueue = [];
 
-    // 1. 經過起點（不含終點格；終點格在停留結算處理）
-    let passedStart = false;
-    for (let i = 0; i < path.length - 1; i++) {
-      if (path[i] === 0) {
-        passedStart = true;
-        break;
-      }
-    }
     let startBonus = 0;
-    if (passedStart) {
-      startBonus = this.passStartBonus(actorIdx, false);
-      actor.laps = (actor.laps || 0) + 1;
-    }
-
-    // 2. 擦身事件：移動過程中經過對方（不含最後停留格；同次移動最多 1 次）
-    let passEvt = null;
-    for (let i = 0; i < path.length - 1; i++) {
-      if (path[i] === other.pos) {
-        passEvt = this.triggerPassByEvent(opts.forcePassMood || null, opts.forcePassAmount || null, false);
-        stepQueue.push({ kind: 'passBy', event: passEvt, atPos: path[i] });
-        break;
+    for (const [index, tileId] of path.entries()) {
+      this._visitNpcTile(tileId, actorIdx, npcTurn);
+      const isLast = index === path.length - 1;
+      if (!isLast && tileId === 0) {
+        startBonus += this.passStartBonus(actorIdx, false);
+        actor.laps = (actor.laps || 0) + 1;
+      }
+      if (!isLast && !npcTurn.npcPassBy && tileId === other.pos) {
+        npcTurn.npcPassBy = true;
+        stepQueue.push(this._resolveNpcPassBy(actorIdx, tileId, npcTurn, opts));
       }
     }
 
     // 3. 同格約會事件（停在對方同一格：依地點匹配情境＋情侶過路費 5 折）
     const landedTile = this.state.tiles[toPos];
-    const isSameTileDate = toPos === other.pos;
+    const isSameTileDate = card !== 'stay' && toPos === other.pos;
     if (isSameTileDate) {
       const dateEvt = this.pickDateEvent(landedTile, false);
       stepQueue.push({ kind: 'date', tileId: toPos, event: dateEvt, resolved: false, result: null });
     }
 
     // 4. 依停留格子加入待決結算（一次性經濟效果此刻結算，彈窗只做展示與確認）
-    if (landedTile.type === 'start') {
+    if (card === 'stay') {
+      stepQueue.push({ kind: 'stayDecision', tileId: fromPos });
+    } else if (landedTile.type === 'start') {
       const bonus = this.passStartBonus(actorIdx, false);
       actor.laps = (actor.laps || 0) + 1;
       stepQueue.push({
@@ -579,6 +688,7 @@ export class GameState {
       });
     } else if (landedTile.type === 'news') {
       const res = this.drawNewsCard(actorIdx, false);
+      npcTurn.stockNews = Boolean(res.card.stocks);
       stepQueue.push({
         kind: 'card',
         title: `新聞・${res.card.title}`,
@@ -609,7 +719,17 @@ export class GameState {
       });
     }
 
+    if (card !== 'stay' && toPos === ITEM_SHOP.tileId) {
+      stepQueue.push({ kind: 'shopVisit', tileId: toPos });
+    }
+
+    if (card !== 'stay' && toPos === LOTTERY.tileId) {
+      stepQueue.push({ kind: 'lotteryVisit', tileId: toPos, scratchPrize: null });
+    }
+
     const pendingTurn = {
+      ...npcTurn,
+      movementCard: card,
       turnId: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       actorIdx,
       direction: dir,
@@ -678,6 +798,18 @@ export class GameState {
       extraPath.push((fromPos + actor.direction * s + 36 * 4) % 36);
     }
     const newPos = extraPath[extraPath.length - 1];
+    const npcBefore = deepClone(this.state.npcs);
+    const moveStart = pt.npcMoves?.length ?? 0;
+    pt.npcMoves ??= [];
+    let passBy = null;
+    for (const tileId of extraPath) {
+      this._visitNpcTile(tileId, actorIdx, pt);
+      if (tileId !== newPos && !pt.npcPassBy && tileId === this.state.players[1 - actorIdx].pos) {
+        pt.npcPassBy = true;
+        passBy = this._resolveNpcPassBy(actorIdx, tileId, pt, {});
+      }
+    }
+    const npcMoves = pt.npcMoves.splice(moveStart);
     actor.pos = newPos;
     pt.toPos = newPos;
 
@@ -699,13 +831,148 @@ export class GameState {
         });
       }
     }
+    if (newPos === ITEM_SHOP.tileId && !pt.stepQueue.some(step => step.kind === 'shopVisit')) {
+      pt.stepQueue.splice(1, 0, { kind: 'shopVisit', tileId: newPos });
+    }
+    if (newPos === LOTTERY.tileId && !pt.stepQueue.some(step => step.kind === 'lotteryVisit')) {
+      pt.stepQueue.splice(1, 0, { kind: 'lotteryVisit', tileId: newPos, scratchPrize: null });
+    }
+    if (passBy) pt.stepQueue.unshift(passBy);
     this.emit();
-    return { fromPos, extraPath, newPos };
+    return { fromPos, extraPath, newPos, npcBefore, npcMoves };
+  }
+
+  canUseMovementCard(card, points, playerIdx) {
+    const player = this.state.players[playerIdx];
+    return (card === 'stay' || (card === 'chooseRoll' && Number.isInteger(points) && points >= 1 && points <= 6)) &&
+      (player?.items[card] ?? 0) > 0;
+  }
+
+  resolveShopVisit(item, turnId) {
+    const turn = this.state.pendingTurn;
+    if (!this.canMutateData() || !turn || turn.turnId !== turnId ||
+        turn.stepQueue[0]?.kind !== 'shopVisit' || turn.quizState) return false;
+    if (item !== 'leave') {
+      if (!Object.hasOwn(ITEM_SHOP.prices, item)) return false;
+      const player = this.state.players[turn.actorIdx];
+      const price = ITEM_SHOP.prices[item];
+      if (player.shopPoints < price) return false;
+      player.shopPoints -= price;
+      player.items[item] = (player.items[item] ?? 0) + 1;
+      this.addLog(`${player.name}在新竹城隍廟花 ${price} 點券購買「${ITEM_LABELS[item]}」。`, 'build');
+    }
+    this.shiftPendingStep();
+    return true;
+  }
+
+  resolveLotteryVisit(decision, turnId, number) {
+    const turn = this.state.pendingTurn;
+    const step = turn?.stepQueue[0];
+    if (!this.canActiveRoleAct() || !turn || turn.turnId !== turnId ||
+        step?.kind !== 'lotteryVisit' || turn.quizState) return false;
+
+    if (decision === 'leave') {
+      this.shiftPendingStep();
+      return true;
+    }
+
+    const player = this.state.players[turn.actorIdx];
+    const period = this.currentDateString;
+    const lottery = this.state.lottery;
+    if (decision === 'scratch') {
+      if (step.scratchPrize !== null || player.money < LOTTERY.scratchPrice) return false;
+      let roll = this.lotteryRandomInt(100);
+      const outcome = LOTTERY.scratchPrizes.find(({ chance }) => {
+        if (roll < chance) return true;
+        roll -= chance;
+        return false;
+      });
+      if (!outcome) return false;
+      step.scratchPrize = outcome.prize;
+      player.money += outcome.prize - LOTTERY.scratchPrice;
+      this.recordLotteryResult({ type: 'scratch', period, playerIdx: player.id, prize: outcome.prize });
+      this.addLog(`${player.name}刮了基隆刮刮樂，${outcome.prize ? `獲得 $${outcome.prize.toLocaleString()}` : '未中獎'}。`, 'info');
+    } else if (decision === 'ticket' || decision === 'quick') {
+      if (lottery.tickets[player.id] || player.money < LOTTERY.ticketPrice) return false;
+      const picked = decision === 'quick' ? this.lotteryRandomInt(100) : number;
+      if (!Number.isInteger(picked) || picked < 0 || picked > 99) return false;
+      const digits = String(picked).padStart(2, '0');
+      player.money -= LOTTERY.ticketPrice;
+      lottery.tickets[player.id] = { number: digits, period };
+      this.addLog(`${player.name}買了基隆二碼樂透 ${digits}，換日開獎。`, 'info');
+    } else {
+      return false;
+    }
+
+    this.emit();
+    return true;
+  }
+
+  recordLotteryResult(result) {
+    const history = this.state.lottery.history;
+    history.unshift(result);
+    if (history.length > 30) history.length = 30;
+  }
+
+  settleLottery(period) {
+    const lottery = this.state.lottery;
+    if (lottery.lastDraw?.period === period && !lottery.tickets.some(Boolean)) return null;
+    const number = String(this.lotteryRandomInt(100)).padStart(2, '0');
+    const entries = lottery.tickets.map((ticket, playerIdx) => {
+      if (!ticket) return null;
+      const prize = ticket.number === number ? LOTTERY.jackpot
+        : ticket.number[1] === number[1] ? LOTTERY.lastDigitPrize : 0;
+      this.state.players[playerIdx].money += prize;
+      return { number: ticket.number, prize };
+    });
+    const result = { type: 'draw', period, number, entries };
+    lottery.tickets = [null, null];
+    lottery.lastDraw = result;
+    if (entries.some(Boolean)) {
+      this.recordLotteryResult(result);
+      const payouts = entries.flatMap((entry, i) => entry
+        ? [`${this.state.players[i].name} ${entry.prize ? `中獎 $${entry.prize.toLocaleString()}` : '未中獎'}`] : []);
+      this.addLog(`基隆樂透開獎 ${number}：${payouts.join('、')}。`, 'gold');
+    }
+    return result;
+  }
+
+  resolveStayDecision(decision, turnId) {
+    const turn = this.state.pendingTurn;
+    if (!this.canMutateData() || !turn || turn.turnId !== turnId ||
+        turn.stepQueue[0]?.kind !== 'stayDecision' || turn.quizState) return false;
+    if (decision === 'upgrade') {
+      if (!this.upgradeLand(turn.stepQueue[0].tileId, turn.actorIdx, { shouldEmit: false })) return false;
+    } else if (decision !== 'rest') {
+      return false;
+    }
+    this.shiftPendingStep();
+    return true;
   }
 
   completePendingTurn() {
+    const turn = this.state.pendingTurn;
+    if (!turn || turn.stepQueue.length || turn.quizState) return null;
+    const npc = this.getAttachedNpc(turn.actorIdx);
+    if (npc && npc.id === turn.npcAtStart && --npc.turnsLeft === 0) {
+      npc.playerIdx = null;
+      npc.freeToll = false;
+      npc.tileId = chooseNpcTile(this.state.tiles, this.state.players, this.state.npcs);
+      this.state.npcDeparture = { id: npc.id, turnId: turn.turnId, playerIdx: turn.actorIdx };
+      this.addLog(`${NPC_CONFIG[npc.id].name}已離開${this.state.players[turn.actorIdx].name}。`, 'info');
+    }
     this.state.pendingTurn = null;
     this.state.phase = 'idle';
+    if (turn.stockNews && (this.state.pendingDayRollover || this.state.players.every(player => player.rollsLeft === 0))) {
+      this.state.stockWindow = {
+        id: turn.turnId,
+        order: [1 - turn.actorIdx, turn.actorIdx],
+        done: [false, false]
+      };
+      this.addLog('收盤前新聞交易：雙方各可買賣一張或略過，完成後才反映新聞。', 'info');
+      this.emit();
+      return { newDayTriggered: false, stockWindowOpened: true };
+    }
     return this.endTurn();
   }
 
@@ -872,7 +1139,8 @@ export class GameState {
 
   passStartBonus(playerIdx, shouldEmit = true) {
     const p = this.state.players[playerIdx];
-    const bonus = p.level >= 3 ? 2300 : 2000;
+    const bonus = (p.level >= 3 ? 2300 : 2000) +
+      (NPC_CONFIG[this.getAttachedNpc(playerIdx)?.id]?.startBonus ?? 0);
     p.money += bonus;
     this.awardXp(playerIdx, 25);
     this.addLog(`${p.name} 經過起點台北車站，領取環島補助 +$${bonus.toLocaleString()}！`, 'gold');
@@ -883,7 +1151,8 @@ export class GameState {
   getLandUpgradeCost(tile) {
     if (tile.type !== 'land' || tile.level >= 5) return 0;
     const nextStage = BUILDING_STAGES[tile.level + 1];
-    return Math.round((tile.price * nextStage.costRatio) / 50) * 50;
+    const cost = Math.round((tile.price * nextStage.costRatio) / 50) * 50;
+    return Math.round(cost * (NPC_CONFIG[this.getAttachedNpc(tile.owner)?.id]?.buildDiscount ?? 1));
   }
 
   getFactoryCost(tile) {
@@ -1011,7 +1280,7 @@ export class GameState {
   }
 
   buildGrandBuilding(type, tileIds, ownerIdx, { expandFromGrandId = null } = {}) {
-    if (!this.canMutateData()) return null;
+    if (!this.canMutateData() || (expandFromGrandId && this.isNpcUpgradeBlocked(ownerIdx))) return null;
     const cfg = GRAND_BUILDINGS_CONFIG[type];
     const p = this.state.players[ownerIdx];
     if (!cfg || !p || !Array.isArray(tileIds)) return null;
@@ -1059,7 +1328,7 @@ export class GameState {
   }
 
   upgradeGrandBuilding(grandId, ownerIdx) {
-    if (!this.canMutateData()) return null;
+    if (!this.canMutateData() || this.isNpcUpgradeBlocked(ownerIdx)) return null;
     const gb = this.state.grandBuildings?.[grandId];
     const p = this.state.players[ownerIdx];
     if (!gb || !p || gb.owner !== ownerIdx) return null;
@@ -1094,19 +1363,20 @@ export class GameState {
 
   getTollAmount(tile) {
     if (tile.type !== 'land' || tile.owner === null) return 0;
+    const multiplier = NPC_CONFIG[this.getAttachedNpc(tile.owner)?.id]?.tollMultiplier ?? 1;
     if (tile.grandId && this.state.grandBuildings?.[tile.grandId]) {
       const gb = this.state.grandBuildings[tile.grandId];
       const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
       const avgPrice = gb.tileIds.reduce((s, id) => s + (this.state.tiles[id]?.price || 0), 0) / gb.tileIds.length;
       let toll = avgPrice * cfg.tollMults[gb.level - 1] * this.priceIndex;
       if (tile.isFactory) toll *= FACTORY_CONFIG.tollBonusMult;
-      return Math.round(toll / 10) * 10;
+      return Math.round(toll * multiplier / 10) * 10;
     }
     const stage = BUILDING_STAGES[tile.level] || BUILDING_STAGES[0];
     let toll = tile.price * stage.tollMult * this.priceIndex;
     if (this.getRegionOwnedCount(tile.owner, tile.region) >= 2) toll *= 1.2;
     if (tile.isFactory) toll *= FACTORY_CONFIG.tollBonusMult;
-    return Math.round(toll / 10) * 10;
+    return Math.round(toll * multiplier / 10) * 10;
   }
 
   buyLand(tileId, buyerIdx) {
@@ -1114,22 +1384,23 @@ export class GameState {
     const tile = this.state.tiles[tileId];
     const p = this.state.players[buyerIdx];
     if (!tile || tile.type !== 'land' || tile.owner !== null) return false;
-    if (p.money < tile.price) return false;
-    p.money -= tile.price;
+    const cost = this.getLandPurchaseCost(tile, buyerIdx);
+    if (p.money < cost) return false;
+    p.money -= cost;
     tile.owner = buyerIdx;
     tile.level = 0;
     this.addStamp(buyerIdx, tile.id);
     this.awardXp(buyerIdx, 40);
-    this.addLog(`${p.name} 買下「${tile.name}」（-$${tile.price.toLocaleString()}）！`, 'build');
+    this.addLog(`${p.name} 買下「${tile.name}」（-$${cost.toLocaleString()}）！`, 'build');
     this.emit();
     return true;
   }
 
-  upgradeLand(tileId, ownerIdx) {
+  upgradeLand(tileId, ownerIdx, { shouldEmit = true } = {}) {
     if (!this.canMutateData()) return false;
     const tile = this.state.tiles[tileId];
     const p = this.state.players[ownerIdx];
-    if (!tile || tile.owner !== ownerIdx || tile.grandId || tile.level >= 5) return false;
+    if (!tile || tile.owner !== ownerIdx || tile.grandId || tile.level >= 5 || this.isNpcUpgradeBlocked(ownerIdx)) return false;
     const cost = this.getLandUpgradeCost(tile);
     if (p.money < cost) return false;
     p.money -= cost;
@@ -1137,7 +1408,7 @@ export class GameState {
     const stName = BUILDING_STAGES[tile.level].name;
     this.awardXp(ownerIdx, 30 + tile.level * 10);
     this.addLog(`${p.name} 將「${tile.name}」升級為 Lv${tile.level} ${stName}（-$${cost.toLocaleString()}）！`, 'build');
-    this.emit();
+    if (shouldEmit) this.emit();
     return true;
   }
 
@@ -1167,6 +1438,13 @@ export class GameState {
     const isDiscounted = discountRate < 1;
     const toll = isDiscounted ? Math.round((rawToll * discountRate) / 10) * 10 : rawToll;
     const savedByDate = Math.max(0, rawToll - toll);
+    const npc = this.getAttachedNpc(payerIdx);
+    if (npc?.id === 'tudigong' && npc.freeToll) {
+      npc.freeToll = false;
+      this.addLog(`土地公替${payer.name}免除一次過路費。`, 'good');
+      if (shouldEmit) this.emit();
+      return { paid: 0, usedPass: true, npcProtection: true, originalToll: rawToll, savedByDate: 0, dateDiscount: false };
+    }
     if (payer.items.tollFree > 0) {
       payer.items.tollFree -= 1;
       this.addLog(`${payer.name} 使用「免過路費卡」，省下給 ${owner.name} 的 $${rawToll.toLocaleString()}！`, 'good');
@@ -1175,11 +1453,13 @@ export class GameState {
     }
     const actual = Math.min(payer.money, toll);
     payer.money = Math.max(0, payer.money - actual); // 不觸發破產
-    owner.money += actual;
+    const withheld = this.getAttachedNpc(tile.owner)?.id === 'qiongshen';
+    if (!withheld) owner.money += actual;
     const discNote = isDiscounted ? `（同格約會情侶價 5 折，省 $${savedByDate.toLocaleString()}！）` : '';
-    this.addLog(`${payer.name} 支付「${tile.name}」過路費 $${actual.toLocaleString()} 給 ${owner.name}${discNote}。`, 'bad');
+    const recipient = withheld ? '（窮神扣留收入）' : ` 給 ${owner.name}`;
+    this.addLog(`${payer.name} 支付「${tile.name}」過路費 $${actual.toLocaleString()}${recipient}${discNote}。`, 'bad');
     if (shouldEmit) this.emit();
-    return { paid: actual, usedPass: false, originalToll: rawToll, savedByDate, dateDiscount: isDiscounted };
+    return { paid: actual, usedPass: false, withheld, originalToll: rawToll, savedByDate, dateDiscount: isDiscounted };
   }
 
   drawChanceCard(playerIdx, shouldEmit = true) {
@@ -1193,7 +1473,12 @@ export class GameState {
   drawNewsCard(playerIdx, shouldEmit = true) {
     const card = NEWS_CARDS[Math.floor(Math.random() * NEWS_CARDS.length)];
     this.markCharacterMet(card.character);
-    const resultText = this.applyCardEffect(card, playerIdx);
+    let resultText = this.applyCardEffect(card, playerIdx);
+    if (card.stocks) {
+      this.queueStockNews(card.stocks);
+      const affected = Object.entries(card.stocks).map(([symbol, impact]) => `${symbol} ${impact > 0 ? '偏多' : '偏空'}`);
+      resultText = [resultText, `下次開盤消息：${affected.join('、')}`].filter(Boolean).join('。');
+    }
     if (shouldEmit) this.emit();
     return { card, resultText };
   }
@@ -1213,12 +1498,12 @@ export class GameState {
       }
     } else if (ef.type === 'item') {
       p.items[ef.item] = (p.items[ef.item] || 0) + ef.count;
-      const itemLabel = ef.item === 'dice2' ? '雙骰卡' : ef.item === 'dice3' ? '三骰卡' : '免過路費卡';
+      const itemLabel = ITEM_LABELS[ef.item];
       summary = `${p.name} 獲得「${itemLabel} ×${ef.count}」`;
     } else if (ef.type === 'itemAndMoney') {
       p.items[ef.item] = (p.items[ef.item] || 0) + ef.count;
       p.money += ef.amount;
-      const itemLabel = ef.item === 'dice2' ? '雙骰卡' : ef.item === 'dice3' ? '三骰卡' : '免過路費卡';
+      const itemLabel = ITEM_LABELS[ef.item];
       summary = `${p.name} 獲得 +$${ef.amount.toLocaleString()} 與「${itemLabel} ×${ef.count}」`;
     } else if (ef.type === 'freeUpgrade') {
       const owned = this.state.tiles.filter((t) => t.owner === playerIdx && !t.grandId && t.level < 5);
@@ -1255,7 +1540,11 @@ export class GameState {
     } else if (ef.type === 'advance') {
       summary = `準備被土狗追著往前衝 ${ef.steps} 格！`;
     }
-    this.addLog(`【${card.title}】${summary}`, ef.amount < 0 ? 'bad' : 'info');
+    if (ef.shopPoints) {
+      p.shopPoints += ef.shopPoints;
+      summary += `，另得 ${ef.shopPoints} 點券。`;
+    }
+    if (summary) this.addLog(`【${card.title}】${summary}`, ef.amount < 0 ? 'bad' : 'info');
     return summary;
   }
 
@@ -1462,6 +1751,7 @@ export class GameState {
   }
 
   _rolloverDay() {
+    const lotteryDraw = this.settleLottery(this.currentDateString);
     const prevDate = getDatePartsOffset(this.state.seasonStartDate || SEASON_CONFIG.startDate, this.state.day - 1);
     this.state.day += 1;
     const nextDate = getDatePartsOffset(this.state.seasonStartDate || SEASON_CONFIG.startDate, this.state.day - 1);
@@ -1539,6 +1829,8 @@ export class GameState {
     let seasonSummary = null;
     if (nextDate.month !== prevDate.month || nextDate.year !== prevDate.year) {
       seasonSummary = this.monthlySeasonReset({ bypassAuth: true, advanceToNextMonth: true });
+    } else {
+      this.openStockMarket();
     }
 
     return {
@@ -1552,6 +1844,7 @@ export class GameState {
       museumItems,
       prevPriceIndex,
       newPriceIndex: this.priceIndex,
+      lotteryDraw,
       seasonSummary
     };
   }
@@ -1561,7 +1854,7 @@ export class GameState {
    */
   advanceToNextDay() {
     if (!this.canMutateData()) return { blocked: 'guest' };
-    if (this.state.pendingTurn !== null) return { blocked: 'pendingTurn' };
+    if (this.state.pendingTurn !== null || this.state.stockWindow) return { blocked: 'pendingTurn' };
     const info = this._rolloverDay();
     this.emit();
     return info;
@@ -1572,6 +1865,7 @@ export class GameState {
    */
   rolloverTaiwanDay(newTaipeiDateKey) {
     const prevKey = this.state.taipeiDateKey || newTaipeiDateKey;
+    const lotteryDraw = this.settleLottery(prevKey.replace(/-/g, '/'));
     const prevYM = prevKey.slice(0, 7);
     const nextYM = newTaipeiDateKey.slice(0, 7);
 
@@ -1647,8 +1941,14 @@ export class GameState {
     this.state.currentPlayer = (this.state.day - 1) % 2;
     this.state.selectedDiceCount = 1;
 
+    const elapsedDays = Math.max(1, Math.round((Date.parse(newTaipeiDateKey) - Date.parse(prevKey)) / 86400000));
     let seasonSummary = null;
-    if (nextYM !== prevYM) {
+    if (nextYM === prevYM) {
+      for (let day = 0; day < elapsedDays; day++) this.openStockMarket();
+    } else {
+      const [prevYear, prevMonth, prevDay] = prevKey.split('-').map(Number);
+      const lastDay = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
+      for (let day = prevDay; day < lastDay; day++) this.openStockMarket();
       seasonSummary = this.monthlySeasonReset({ bypassAuth: true, advanceToNextMonth: false });
       const [ny, nm] = nextYM.split('-').map(Number);
       this.state.mode = 'online';
@@ -1659,6 +1959,8 @@ export class GameState {
       this.state.pendingDayRollover = false;
       this.state.pendingTaiwanDateKey = null;
       if (seasonSummary) seasonSummary.nextSeasonName = this.state.seasonName;
+      const nextDayOfMonth = Number(newTaipeiDateKey.slice(8));
+      for (let day = 1; day < nextDayOfMonth; day++) this.openStockMarket();
     }
 
     return {
@@ -1672,6 +1974,7 @@ export class GameState {
       museumItems,
       prevPriceIndex,
       newPriceIndex: this.priceIndex,
+      lotteryDraw,
       seasonSummary
     };
   }
@@ -1727,9 +2030,85 @@ export class GameState {
     };
   }
 
+  queueStockNews(impacts) {
+    for (const [symbol, impact] of Object.entries(impacts)) {
+      const quote = this.state.stockMarket[symbol];
+      quote.news = Math.max(-20, Math.min(20, quote.news + impact));
+    }
+    this.addLog(`台股開盤將反映消息：${Object.keys(impacts).join('、')}。`, 'info');
+  }
+
+  openStockMarket() {
+    for (const quote of Object.values(this.state.stockMarket)) {
+      const previous = quote.price;
+      const movement = Math.floor(Math.random() * 9) - 4 + quote.news;
+      const bounded = Math.max(-10, Math.min(10, movement));
+      quote.previousPrice = previous;
+      const maxChange = Math.floor(previous / 10);
+      const change = Math.max(-maxChange, Math.min(maxChange, Math.round(previous * bounded / 100)));
+      quote.price = Math.max(10, previous + change);
+      quote.news = 0;
+    }
+  }
+
+  get stockWindowPlayer() {
+    const window = this.state.stockWindow;
+    return window?.order.find(idx => !window.done[idx]);
+  }
+
+  canTradeStocks(playerIdx) {
+    if (this.isGuestView() || this.state.pendingTurn || !this.state.players[playerIdx]) return false;
+    const account = this.state.account;
+    const window = this.state.stockWindow;
+    if (window?.done[playerIdx]) return false;
+    if (this.state.mode === 'local' && account.localHotseat) {
+      return playerIdx === (window ? this.stockWindowPlayer : this.state.currentPlayer);
+    }
+    if (this.state.mode === 'online' && (!account.liaoClaimed || account.bingbingStatus !== 'approved')) return false;
+    return account.activeRole === this.state.players[playerIdx].roleKey;
+  }
+
+  resolveStockWindow(playerIdx, windowId, { symbol, side, price, date } = {}) {
+    const window = this.state.stockWindow;
+    if (!window || window.id !== windowId || !this.canTradeStocks(playerIdx)) return null;
+    if (side !== 'pass' && !this.tradeStock(playerIdx, symbol, side, price, date, windowId)) return null;
+    window.done[playerIdx] = true;
+    if (window.done.every(Boolean)) {
+      this.state.stockWindow = null;
+      this.addLog('雙方已完成開盤前的交易選擇。', 'info');
+      return this.endTurn();
+    }
+    this.emit();
+    return { newDayTriggered: false };
+  }
+
+  tradeStock(playerIdx, symbol, side, expectedPrice, quoteDate, windowId = null) {
+    if ((this.state.stockWindow?.id ?? null) !== windowId) return false;
+    if (!this.canTradeStocks(playerIdx) || !Object.hasOwn(STOCK_LISTINGS, symbol)) return false;
+    if (side !== 'buy' && side !== 'sell') return false;
+    const quote = this.state.stockMarket[symbol];
+    if (expectedPrice !== quote.price || quoteDate !== this.currentDateString) return false;
+
+    const player = this.state.players[playerIdx];
+    const lots = player.stockLots[symbol] || 0;
+    const value = quote.price * STOCK_LOT_SIZE;
+    if (side === 'buy' ? player.money < value : lots <= 0) return false;
+    player.money += side === 'buy' ? -value : value;
+    player.stockLots[symbol] = lots + (side === 'buy' ? 1 : -1);
+    this.addLog(`${player.name}${side === 'buy' ? '買進' : '賣出'} ${symbol} 1 張（$${value.toLocaleString()}）。`, 'info');
+    if (windowId === null) this.emit();
+    return true;
+  }
+
+  getStockValue(playerIdx) {
+    const lots = this.state.players[playerIdx].stockLots;
+    return Object.keys(STOCK_LISTINGS).reduce((total, symbol) =>
+      total + (lots[symbol] || 0) * this.state.stockMarket[symbol].price * STOCK_LOT_SIZE, 0);
+  }
+
   getNetWorth(playerIdx) {
     const p = this.state.players[playerIdx];
-    let total = p.money;
+    let total = p.money + this.getStockValue(playerIdx);
     for (const t of this.state.tiles) {
       if (t.owner === playerIdx) {
         total += t.price;

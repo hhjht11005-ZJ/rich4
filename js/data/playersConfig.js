@@ -51,6 +51,56 @@ export const PLAYERS_CONFIG = [
   }
 ];
 
+export const ITEM_LABELS = {
+  dice2: '雙骰卡',
+  dice3: '三骰卡',
+  tollFree: '免過路費卡',
+  stay: '停留卡',
+  chooseRoll: '選點數卡'
+};
+
+export const ITEM_SHOP = {
+  tileId: 33,
+  prices: { stay: 2, chooseRoll: 4, dice2: 2, tollFree: 3 }
+};
+
+export const LOTTERY = {
+  tileId: 3,
+  scratchPrice: 250,
+  ticketPrice: 200,
+  jackpot: 6000,
+  lastDigitPrize: 900,
+  scratchPrizes: [
+    { chance: 50, prize: 0 },
+    { chance: 30, prize: 250 },
+    { chance: 15, prize: 500 },
+    { chance: 4, prize: 1000 },
+    { chance: 1, prize: 2500 }
+  ]
+};
+
+export const STOCK_LOT_SIZE = 100;
+
+export const STOCK_LISTINGS = {
+  TAI101: { name: '台北101', sector: '觀光地產', initialPrice: 38 },
+  NIGHT: { name: '統一超商', sector: '便利商店', initialPrice: 22 },
+  BUBBLE: { name: '50嵐', sector: '手搖飲', initialPrice: 25 },
+  HSR: { name: '台灣高鐵', sector: '高鐵交通', initialPrice: 33 },
+  CHIP: { name: '台積電', sector: '科技晶圓', initialPrice: 54 },
+  PORT: { name: '長榮海運', sector: '海運物流', initialPrice: 31 },
+  FARM: { name: '全聯', sector: '生鮮零售', initialPrice: 18 },
+  GREEN: { name: '台達電', sector: '電源與能源', initialPrice: 27 },
+  RIDE: { name: '光陽機車', sector: '機車交通', initialPrice: 29 },
+  HOME: { name: '特力屋', sector: '居家修繕', initialPrice: 35 }
+};
+
+export const NPC_CONFIG = {
+  caishen: { name: '財神爺', badge: '財', turns: 3, tollMultiplier: 1.5, startBonus: 1000, buildDiscount: 0.9 },
+  tudigong: { name: '土地公', badge: '土', turns: 2, freeToll: true },
+  qiongshen: { name: '窮神', badge: '窮', turns: 2, negative: true, maintenance: 500 },
+  bad: { name: '瘟神', badge: '瘟', turns: 2, negative: true, quarrelChance: 0.7 }
+};
+
 export const BUILDING_STAGES = [
   { level: 0, name: '空地', costRatio: 0, tollMult: 0.25, desc: '尚未開發的黃金地皮' },
   { level: 1, name: '紅磚小平房', costRatio: 0.40, tollMult: 0.58, desc: '台灣傳統紅磚古厝' },

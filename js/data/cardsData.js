@@ -42,6 +42,16 @@ export const CHARACTER_PROFILES = [
 
 export const CHANCE_CARDS = [
   {
+    id: 'ch_stay', character: 'tudigong', title: '廟口歇腳',
+    text: '獲得停留卡與 2 點券。停留卡可以在自己的回合原地停一次。',
+    effect: { type: 'item', item: 'stay', count: 1, shopPoints: 2 }
+  },
+  {
+    id: 'ch_choose_roll', character: 'caishen', title: '環島自選路線',
+    text: '獲得選點數卡與 2 點券。下次可自選 1 到 6 步。',
+    effect: { type: 'item', item: 'chooseRoll', count: 1, shopPoints: 2 }
+  },
+  {
     id: 'ch_1', character: 'tudigong', title: '土地公保佑平安',
     text: '路過轉角土地公廟拜拜求好運，獲得旅途平安紅包 $2,000！',
     effect: { type: 'money', amount: 2000 }
@@ -95,6 +105,16 @@ export const CHANCE_CARDS = [
 
 export const NEWS_CARDS = [
   {
+    id: 'nw_stay', character: 'tudigong', title: '命運・行程延後',
+    text: '旅遊服務站送你一張停留卡與 2 點券，等準備好了再出發。',
+    effect: { type: 'item', item: 'stay', count: 1, shopPoints: 2 }
+  },
+  {
+    id: 'nw_choose_roll', character: 'caishen', title: '命運・旅遊路線抽獎',
+    text: '獲得選點數卡與 2 點券。點券可在新竹城隍廟道具商店使用。',
+    effect: { type: 'item', item: 'chooseRoll', count: 1, shopPoints: 2 }
+  },
+  {
     id: 'nw_1', character: 'qiongshen', title: '窮神烏雲飄過來',
     text: '突然下起傾盆大雨，淋成落湯雞只好買雨衣兼熱薑茶，支出 $1,500。',
     effect: { type: 'money', amount: -1500 }
@@ -117,7 +137,8 @@ export const NEWS_CARDS = [
   {
     id: 'nw_5', character: 'caishen', title: '觀光大旺季・物價上漲',
     text: '連假訂房大爆滿！全台物價指數提高一級，所有過路費與觀光股利跟著飆升！',
-    effect: { type: 'priceIndex', delta: 1 }
+    effect: { type: 'priceIndex', delta: 1 },
+    stocks: { TAI101: 8, NIGHT: 7, HSR: 5 }
   },
   {
     id: 'nw_6', character: 'tudigong', title: '政府推出國旅平抑方案',
@@ -142,7 +163,26 @@ export const NEWS_CARDS = [
   {
     id: 'nw_10', character: 'villain', title: '全台商圈突發修繕潮',
     text: '壞人惡作劇炸壞路燈，物價指數拉升一級，大家荷包要抓緊啦！',
-    effect: { type: 'priceIndex', delta: 1 }
+    effect: { type: 'priceIndex', delta: 1 },
+    stocks: { HOME: 7, NIGHT: -4 }
+  },
+  {
+    id: 'nw_port_weather', character: 'qiongshen', title: '颱風停航',
+    text: '港口因風浪暫停作業，明日開盤前市場將消化停航消息。',
+    effect: { type: 'marketNews' },
+    stocks: { PORT: -9, FARM: -6, HSR: 4 }
+  },
+  {
+    id: 'nw_local_festival', character: 'caishen', title: '在地市集開張',
+    text: '農產展與飲料節聯合開張，明日開盤前市場將消化訂單成長的消息。',
+    effect: { type: 'marketNews' },
+    stocks: { FARM: 8, BUBBLE: 7, NIGHT: 5 }
+  },
+  {
+    id: 'nw_clean_transport', character: 'tudigong', title: '綠色交通試辦',
+    text: '環島綠能車隊開始營運，帶動機車、能源與晶片需求。',
+    effect: { type: 'marketNews' },
+    stocks: { GREEN: 8, RIDE: 8, CHIP: 6 }
   }
 ];
 

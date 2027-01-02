@@ -20,7 +20,9 @@ const DEFAULT_ASSET_SRCS = {
   specialBuildings: {
     mall: 'assets/buildings/mall.png',
     museum: 'assets/buildings/museum.png',
-    park: 'assets/buildings/park.png'
+    park: 'assets/buildings/park.png',
+    stall: 'assets/buildings/stall.png',
+    lottery: 'assets/buildings/lottery.png'
   },
   characters: {
     tudigong: 'assets/characters/tudigong.png',

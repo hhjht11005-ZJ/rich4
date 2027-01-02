@@ -11,7 +11,7 @@
  *   - 當前格／懸停格永遠最後繪製，受金色邊框保護
  */
 import { WORLD_WIDTH, WORLD_HEIGHT } from '../data/boardData.js';
-import { GRAND_BUILDINGS_CONFIG } from '../data/playersConfig.js';
+import { GRAND_BUILDINGS_CONFIG, NPC_CONFIG, ITEM_SHOP, LOTTERY } from '../data/playersConfig.js';
 import { audioFx } from '../engine/audioFx.js';
 
 export class BoardRenderer {
@@ -21,6 +21,9 @@ export class BoardRenderer {
     this.game = gameState;
     this.assets = assets;
     this.onTileClick = onTileClick;
+    this.npcVisuals = new Map();
+    this.npcAnimationState = null;
+    this.npcVisualGame = gameState;
 
     this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     this.viewW = 1280;
@@ -296,15 +299,6 @@ export class BoardRenderer {
     const w = this.screenToWorld(sx, sy);
     let best = null;
     let bestDist = 36;
-    for (const gb of Object.values(this.game.state.grandBuildings || {})) {
-      const cx = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hx, 0) / gb.tileIds.length;
-      const cy = gb.tileIds.reduce((s, id) => s + this.game.state.tiles[id].hy, 0) / gb.tileIds.length;
-      const dg = Math.hypot(w.x - cx, w.y - (cy - 22));
-      if (dg < 36 && dg < bestDist) {
-        bestDist = dg;
-        best = this.game.state.tiles[gb.tileIds[0]];
-      }
-    }
     for (const t of this.game.state.tiles) {
       const d = Math.hypot(w.x - t.x, w.y - t.y);
       if (d < bestDist) {
@@ -318,6 +312,18 @@ export class BoardRenderer {
           best = t;
         }
       }
+    }
+    if (bestDist < 23) return best;
+    for (const gb of Object.values(this.game.state.grandBuildings || {})) {
+      const layout = this.getGrandBuildingLayout(gb);
+      if (!layout) continue;
+      const x = w.x - layout.x;
+      const y = w.y - layout.y - x * layout.slope;
+      if (Math.abs(x) > layout.width / 2 || y < -layout.height || y > 0) continue;
+      return layout.plots.reduce((nearest, plot) =>
+        Math.hypot(w.x - plot.hx, w.y - plot.hy) < Math.hypot(w.x - nearest.hx, w.y - nearest.hy)
+          ? plot : nearest
+      );
     }
     return best;
   }
@@ -744,8 +750,15 @@ export class BoardRenderer {
 
     this.drawLayer1Map(ctx);
     this.drawLayer2PathAndTiles(ctx);
+    const landmarks = Object.values(this.game.state.grandBuildings || {})
+      .map(building => this.getGrandBuildingLayout(building))
+      .filter(Boolean)
+      .sort((a, b) => a.y - b.y);
+    for (const landmark of landmarks) this.drawGrandBuilding(ctx, landmark);
+    this.drawTileDiscs(ctx);
     this.drawLayer3BuildingsAndTokens(ctx);
-    this.drawLayer4LabelsAndEffects(ctx);
+    this.drawLayer4LabelsAndEffects(ctx, landmarks);
+    this.drawNpcs(ctx);
 
     ctx.restore();
   }
@@ -813,8 +826,6 @@ export class BoardRenderer {
     const tiles = this.game.state.tiles;
     const isFollow = this.cameraMode === 'follow';
     const tinyFull = !isFollow && this.camZoom < 0.52;
-    const activeTileId = this.game.state.tiles[this.game.activePlayer.pos].id;
-
     // 2a. 環島連結虛線光帶
     ctx.save();
     ctx.lineJoin = 'round';
@@ -831,45 +842,6 @@ export class BoardRenderer {
     ctx.lineDashOffset = this.reducedMotion ? 0 : -this.elapsed * 14;
     ctx.stroke();
     ctx.restore();
-
-    // 2b-0. 連續地段提示線與大型特殊建築合併廣場
-    for (const gb of Object.values(this.game.state.grandBuildings || {})) {
-      if (!gb.tileIds || gb.tileIds.length < 2) continue;
-      const pts = gb.tileIds.map((id) => tiles[id]).filter(Boolean);
-      if (pts.length < 2) continue;
-      const ownerColor = gb.owner === 0 ? '#1D6FE2' : '#D63638';
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      const trace = () => {
-        ctx.beginPath();
-        pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.hx, pt.hy) : ctx.lineTo(pt.hx, pt.hy)));
-      };
-      // 柔和陰影
-      ctx.save();
-      ctx.translate(1.5, 4);
-      trace();
-      ctx.strokeStyle = 'rgba(20, 32, 16, 0.28)';
-      ctx.lineWidth = 22;
-      ctx.stroke();
-      ctx.restore();
-      // 外框木褐線
-      trace();
-      ctx.strokeStyle = '#533015';
-      ctx.lineWidth = 22;
-      ctx.stroke();
-      // 玩家勢力邊緣
-      trace();
-      ctx.strokeStyle = ownerColor;
-      ctx.lineWidth = 18;
-      ctx.stroke();
-      // 暖金奶油廣場鋪面
-      trace();
-      ctx.strokeStyle = '#FFF3C4';
-      ctx.lineWidth = 12;
-      ctx.stroke();
-      ctx.restore();
-    }
 
     // 相鄰未合併同主地段提示虛線（提醒玩家可蓋大型特殊建築）
     for (let id = 1; id < tiles.length - 1; id++) {
@@ -947,6 +919,11 @@ export class BoardRenderer {
       ctx.restore();
     }
 
+  }
+
+  drawTileDiscs(ctx) {
+    const { tiles } = this.game.state;
+    const activeTileId = this.game.activePlayer.pos;
     // 2c. 2.5D 圓盤格子（當前格排到最後繪製，受金框保護）
     const sortedTiles = [...tiles].sort((a, b) => {
       if (a.id === activeTileId) return 1;
@@ -982,6 +959,7 @@ export class BoardRenderer {
         t.type === 'start' ? '#B98204' :
         t.type === 'chance' ? '#25704A' :
         t.type === 'news' ? '#1E5490' :
+        t.grandId ? '#B9A372' :
         t.owner === 0 ? '#114A9B' :
         t.owner === 1 ? '#991E20' : '#B9A372';
 
@@ -995,6 +973,7 @@ export class BoardRenderer {
         t.type === 'start' ? '#FFD43B' :
         t.type === 'chance' ? '#3CA86C' :
         t.type === 'news' ? '#3182CE' :
+        t.grandId ? '#FDF4DC' :
         t.owner === 0 ? '#DCEBFF' :
         t.owner === 1 ? '#FFE0E1' : '#FDF4DC';
 
@@ -1006,7 +985,7 @@ export class BoardRenderer {
       ctx.fill();
       ctx.stroke();
 
-      if (t.type === 'land' && t.owner !== null) {
+      if (t.type === 'land' && t.owner !== null && !t.grandId) {
         ctx.strokeStyle = t.owner === 0 ? '#1D6FE2' : '#D63638';
         ctx.lineWidth = 2.6;
         ctx.beginPath();
@@ -1056,20 +1035,22 @@ export class BoardRenderer {
   drawLayer3BuildingsAndTokens(ctx) {
     const tiles = this.game.state.tiles;
     const renderItems = [];
-    const drawnGrandIds = new Set();
+
+    const shopTile = tiles[ITEM_SHOP.tileId];
+    // 城隍廟棋格南側，避開車道與地產既有的建築座標。
+    const stallX = shopTile.x - 11;
+    const stallY = shopTile.y + 60;
+    renderItems.push({ kind: 'shop', art: 'stall', label: '商店', x: stallX, y: stallY, sortY: stallY });
+
+    const lotteryTile = tiles[LOTTERY.tileId];
+    const lotteryX = lotteryTile.x - 7;
+    const lotteryY = lotteryTile.y + 58;
+    renderItems.push({ kind: 'shop', art: 'lottery', label: '彩券行', x: lotteryX, y: lotteryY, sortY: lotteryY });
 
     // 觀光入股不佔建築空間；一般地塊僅於 Lv1+ 繪製建築，合併地標置中繪製
     for (const t of tiles) {
       if (t.type !== 'land' || t.owner === null) continue;
-      if (t.grandId && this.game.state.grandBuildings?.[t.grandId]) {
-        if (drawnGrandIds.has(t.grandId)) continue;
-        drawnGrandIds.add(t.grandId);
-        const gb = this.game.state.grandBuildings[t.grandId];
-        const cx = gb.tileIds.reduce((s, id) => s + tiles[id].hx, 0) / gb.tileIds.length;
-        const cy = gb.tileIds.reduce((s, id) => s + tiles[id].hy, 0) / gb.tileIds.length;
-        renderItems.push({ kind: 'grandBuilding', sortY: cy + 2, gb, cx, cy });
-        continue;
-      }
+      if (t.grandId) continue;
       if (t.level < 1) continue;
       renderItems.push({ kind: 'building', sortY: t.hy, tile: t });
     }
@@ -1095,8 +1076,8 @@ export class BoardRenderer {
     renderItems.sort((a, b) => a.sortY - b.sortY);
 
     for (const item of renderItems) {
-      if (item.kind === 'grandBuilding') this.drawGrandBuilding(ctx, item);
-      else if (item.kind === 'building') this.drawBuilding(ctx, item.tile);
+      if (item.kind === 'building') this.drawBuilding(ctx, item.tile);
+      else if (item.kind === 'shop') this.drawBoardShop(ctx, item);
       else this.drawPlayerToken(ctx, item);
     }
   }
@@ -1104,7 +1085,7 @@ export class BoardRenderer {
   /**
    * Layer 4：防碰撞外側標籤（永遠畫在建築與載具上方）、黃箭頭、粒子與 3D 立體骰子
    */
-  drawLayer4LabelsAndEffects(ctx) {
+  drawLayer4LabelsAndEffects(ctx, landmarks) {
     const tiles = this.game.state.tiles;
     const isFollow = this.cameraMode === 'follow';
     const tinyFull = !isFollow && this.camZoom < 0.52;
@@ -1218,6 +1199,21 @@ export class BoardRenderer {
     ];
     for (const t of tiles) {
       obstacles.push({ x: t.x - 19, y: t.y - 11, w: 38, h: 22 });
+    }
+
+    // 地標沿地段傾斜，分段記錄輪廓，避免標籤被整塊外框推離棋格。
+    for (const { x, y, width, height, slope } of landmarks) {
+      const segmentWidth = width / 3;
+      for (let i = 0; i < 3; i++) {
+        const left = -width / 2 + i * segmentWidth;
+        const dy = Math.min(left * slope, (left + segmentWidth) * slope);
+        obstacles.push({
+          x: x + left,
+          y: y + dy - height,
+          w: segmentWidth,
+          h: height + Math.abs(segmentWidth * slope)
+        });
+      }
     }
 
     const pad = 3;
@@ -1416,62 +1412,84 @@ export class BoardRenderer {
     this.drawBoardDice(ctx);
   }
 
-  drawGrandBuilding(ctx, item) {
-    const { gb, cx, cy } = item;
-    const cfg = GRAND_BUILDINGS_CONFIG[gb.type];
+  getGrandBuildingLayout(gb) {
+    const plots = gb.tileIds.map(id => this.game.state.tiles[id]).filter(Boolean);
+    if (plots.length < 2) return null;
+    const west = plots.reduce((a, b) => a.hx < b.hx ? a : b);
+    const east = plots.reduce((a, b) => a.hx > b.hx ? a : b);
+    const span = east.hx - west.hx;
+    const x = (west.hx + east.hx) / 2;
+    // 沿地段調整屋腳的方向，保留直立牆面；近乎南北向的地段改用縱深承接。
+    const slope = span < 24 ? 0 : Math.max(-0.42, Math.min(0.42, (east.hy - west.hy) / span));
+    const depths = plots.map(plot => plot.hy - (plot.hx - x) * slope);
+    const front = Math.max(...depths);
+    const depth = front - Math.min(...depths);
+    const growth = Math.max(0, Math.min(2, gb.level - 1));
+    const width = Math.max(47, span + 14) + growth * 5;
+    const height = Math.max(plots.length === 3 ? 48 : 38, depth + 18, width / 2.2) + growth * 4;
+    return { gb, plots, x, y: front + 7, width, height, slope };
+  }
+
+  drawGrandBuilding(ctx, { gb, x, y, width, height, slope }) {
     const img = this.assets.specialBuildings?.[gb.type];
-    if (!cfg || !img || !img.complete) return;
-
-    let pop = 1;
-    if (this.buildPopTimers[gb.id] !== undefined) {
-      const t = this.buildPopTimers[gb.id];
-      pop = t < 0.5 ? 0.28 + t * 1.85 : 1.2 - (t - 0.5) * 0.4;
-    }
-
-    // 精緻微縮比例，突顯大型地標同時避免遮蔽底圖景點或相鄰道路
-    const baseH = gb.tileIds.length >= 3 ? 52 : 44;
-    const targetH = baseH + (gb.level - 1) * 5;
-    const scale = targetH / img.naturalHeight;
-    const dw = img.naturalWidth * scale;
-    const dh = img.naturalHeight * scale;
-    const ownerColor = gb.owner === 0 ? '#1D6FE2' : '#D63638';
-    const compactName = { mall: '購物', museum: '博物', park: '樂園' }[gb.type] || cfg.shortName;
+    if (!img?.naturalWidth) return;
+    const time = this.buildPopTimers[gb.id];
+    const pop = this.reducedMotion || time === undefined ? 1 : Math.min(1, 0.48 + time * 1.3);
 
     ctx.save();
-    ctx.translate(cx, cy + 4);
+    ctx.translate(x, y);
+    ctx.transform(1, slope, 0, 1, 0, 0);
     ctx.scale(pop, pop);
+    ctx.drawImage(img, -width / 2, -height, width, height);
+    ctx.restore();
 
-    ctx.fillStyle = 'rgba(0,0,0,0.26)';
-    ctx.beginPath();
-    ctx.ellipse(2.5, 2, dw * 0.42, 6.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.drawImage(img, -dw / 2, -dh + 6, dw, dh);
-
-    if (gb.level >= 3 && !this.reducedMotion) {
-      const g = 0.5 + 0.5 * Math.sin(this.elapsed * 5.2 + gb.tileIds[0]);
-      ctx.fillStyle = `rgba(255, 240, 140, ${0.45 + g * 0.55})`;
-      drawStar(ctx, 0, -dh + 2, 4, 5 + g * 2.5, 2);
-    }
-
-    // 名牌改貼於基座前緣下方，不往上頂到道路或鄰格標籤
-    const label = `${compactName} L${gb.level}`;
-    ctx.font = '900 8.5px "Noto Sans TC", sans-serif';
-    const tw = ctx.measureText(label).width + 10;
-    const th = 13;
-    const by = 8;
-    ctx.fillStyle = gb.level >= 3 ? '#FFF2A6' : '#FFF8E4';
-    ctx.strokeStyle = ownerColor;
-    ctx.lineWidth = 1.8;
-    roundRect(ctx, -tw / 2, by - th / 2, tw, th, 4);
+    const name = { mall: '購物', museum: '博物', park: '樂園' }[gb.type];
+    if (!name) return;
+    ctx.save();
+    ctx.translate(x, y + 8);
+    ctx.font = '900 10px "Noto Sans TC", sans-serif';
+    const label = `${name} L${gb.level}`;
+    const labelWidth = ctx.measureText(label).width + 10;
+    roundRect(ctx, -labelWidth / 2, -7, labelWidth, 14, 4);
+    ctx.fillStyle = '#FFF8E4';
+    ctx.strokeStyle = '#694019';
+    ctx.lineWidth = 1.4;
     ctx.fill();
     ctx.stroke();
-
     ctx.fillStyle = '#3B200B';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, by + 0.35);
+    ctx.fillText(label, 0, 0.35);
+    ctx.restore();
+  }
 
+  drawBoardShop(ctx, { x, y, art, label }) {
+    const img = this.assets.specialBuildings[art];
+    if (!img?.naturalWidth) return;
+
+    const height = art === 'lottery' ? 43 : 47;
+    const width = img.naturalWidth * height / img.naturalHeight;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath();
+    ctx.ellipse(1, 1, width * 0.44, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.drawImage(img, -width / 2, -height + 2, width, height);
+
+    ctx.beginPath();
+    const labelWidth = art === 'lottery' ? 54 : 44;
+    ctx.roundRect(-labelWidth / 2, 5, labelWidth, 20, 5);
+    ctx.fillStyle = art === 'lottery' ? '#852d25' : '#694019';
+    ctx.fill();
+    ctx.strokeStyle = '#fff2c3';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff8e5';
+    ctx.fillText(label, 0, 15);
     ctx.restore();
   }
 
@@ -1513,6 +1531,68 @@ export class BoardRenderer {
     }
 
     ctx.restore();
+  }
+
+  drawNpcs(ctx) {
+    if (this.game !== this.npcVisualGame) {
+      this.npcVisuals.clear();
+      this.npcAnimationState = null;
+      this.npcVisualGame = this.game;
+    }
+    const { tiles, players } = this.game.state;
+    const sameTile = players[0].pos === players[1].pos;
+    const now = performance.now();
+
+    for (const npc of this.npcAnimationState ?? this.game.state.npcs) {
+      const config = NPC_CONFIG[npc.id];
+      const sprite = this.assets.characters[npc.id === 'bad' ? 'villain' : npc.id];
+      if (!config || !sprite?.naturalWidth) continue;
+      const attached = npc.playerIdx !== null;
+      const tile = tiles[npc.tileId];
+      const car = this.playerVisual[npc.playerIdx];
+      const offset = sameTile ? (npc.playerIdx === 0 ? -20 : 20) : 0;
+      const direction = npc.playerIdx === 1 ? 1 : -1;
+      const x = attached ? car.x + offset + direction * 34 : tile.x;
+      const y = attached ? car.y - car.hopZ - 50 : tile.y - 23;
+      const anchor = attached ? `player:${npc.playerIdx}` : `tile:${npc.tileId}`;
+      let visual = this.npcVisuals.get(npc.id);
+      if (!visual) {
+        visual = { anchor, x, y, fromX: x, fromY: y, since: now - 660 };
+        this.npcVisuals.set(npc.id, visual);
+      } else if (visual.anchor !== anchor) {
+        Object.assign(visual, { anchor, fromX: visual.x, fromY: visual.y, since: now });
+      }
+
+      const progress = this.reducedMotion ? 1 : Math.min(1, (now - visual.since) / 650);
+      const ease = progress * progress * (3 - 2 * progress);
+      visual.x = visual.fromX + (x - visual.fromX) * ease;
+      visual.y = visual.fromY + (y - visual.fromY) * ease - Math.sin(progress * Math.PI) * 32;
+      const bob = this.reducedMotion ? 0 : Math.sin(now / 280 + npc.id.length) * 3;
+      const height = attached ? 38 : 32;
+      const width = height * sprite.naturalWidth / sprite.naturalHeight;
+
+      ctx.save();
+      ctx.translate(visual.x, visual.y + bob);
+      ctx.shadowColor = '#171925';
+      ctx.shadowBlur = 4;
+      ctx.drawImage(sprite, -width / 2, -height, width, height);
+      ctx.shadowBlur = 0;
+      const label = attached ? `${config.badge} ${npc.turnsLeft}` : config.badge;
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const badgeWidth = ctx.measureText(label).width + 12;
+      ctx.beginPath();
+      ctx.roundRect(-badgeWidth / 2, -3, badgeWidth, 21, 6);
+      ctx.fillStyle = config.negative ? '#612b54' : '#173f34';
+      ctx.fill();
+      ctx.strokeStyle = '#fff2c3';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = '#fff8e5';
+      ctx.fillText(label, 0, 8);
+      ctx.restore();
+    }
   }
 
   drawPlayerToken(ctx, item) {

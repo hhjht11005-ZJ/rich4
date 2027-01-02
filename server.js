@@ -222,6 +222,12 @@ function sanitizePublicStep(step) {
       yesText: step.yesText || '知道了'
     };
   }
+  if (step.kind === 'lotteryVisit') {
+    return { kind: 'lotteryVisit', tileId: step.tileId, scratchPrize: step.scratchPrize ?? null };
+  }
+  if (step.kind === 'shopVisit' || step.kind === 'stayDecision') {
+    return { kind: step.kind, tileId: step.tileId };
+  }
   if (step.kind === 'buyLand') {
     return {
       kind: 'buyLand',
@@ -281,6 +287,11 @@ function sanitizePendingTurn(pt) {
     toPos: pt.toPos,
     path: Array.isArray(pt.path) ? [...pt.path] : [],
     startBonus: Number(pt.startBonus || 0),
+    movementCard: pt.movementCard ?? null,
+    stockNews: Boolean(pt.stockNews),
+    npcBefore: deepClone(pt.npcBefore || []),
+    npcMoves: deepClone(pt.npcMoves || []),
+    npcUpgradeBlocked: Boolean(pt.npcUpgradeBlocked),
     animDone: Boolean(pt.animDone),
     stepQueue: cleanQueue,
     quizState: cleanQuiz
@@ -371,6 +382,7 @@ function sanitizeRolloverSummary(raw) {
       : [[], []],
     prevPriceIndex: Number(raw.prevPriceIndex || 1),
     newPriceIndex: Number(raw.newPriceIndex || 1),
+    lotteryDraw: raw.lotteryDraw ? deepClone(raw.lotteryDraw) : null,
     seasonSummary: raw.seasonSummary && typeof raw.seasonSummary === 'object' ? deepClone(raw.seasonSummary) : null
   };
 }
@@ -406,6 +418,11 @@ function buildPublicMatchDoc(gs, accountMeta, meta) {
     seasonName: s.seasonName,
     day: s.day,
     priceIndexPos: s.priceIndexPos,
+    stockMarket: deepClone(s.stockMarket),
+    stockWindow: s.stockWindow ? deepClone(s.stockWindow) : null,
+    lottery: deepClone(s.lottery),
+    npcs: deepClone(s.npcs),
+    npcDeparture: s.npcDeparture ? { ...s.npcDeparture } : null,
     currentPlayer: s.currentPlayer,
     selectedDiceCount: s.selectedDiceCount,
     lastDice: Array.isArray(s.lastDice) ? s.lastDice : [],
@@ -509,7 +526,10 @@ function applyTaiwanRolloverIfNeeded(gs, todayKey) {
   }
   if (todayKey <= gs.state.taipeiDateKey) return { changed: false, dayInfo: null };
 
-  if (gs.state.pendingTurn) {
+  if (gs.state.stockWindow && gs.state.pendingTaiwanDateKey && todayKey > gs.state.pendingTaiwanDateKey) {
+    gs.state.stockWindow = null;
+  }
+  if (gs.state.pendingTurn || gs.state.stockWindow) {
     const already = gs.state.pendingDayRollover && gs.state.pendingTaiwanDateKey === todayKey;
     gs.state.pendingDayRollover = true;
     gs.state.pendingTaiwanDateKey = todayKey;
@@ -522,9 +542,7 @@ function applyTaiwanRolloverIfNeeded(gs, todayKey) {
 
 function finishQueueIfEmpty(gs) {
   if (gs.state.pendingTurn && gs.state.pendingTurn.stepQueue.length === 0 && !gs.state.pendingTurn.quizState) {
-    gs.state.pendingTurn = null;
-    gs.state.phase = 'idle';
-    return gs.endTurn();
+    return gs.completePendingTurn();
   }
   return null;
 }
@@ -1999,7 +2017,7 @@ export function createApp({
         const isAlreadyDeferredToday =
           match.pendingDayRollover === true &&
           match.pendingTaiwanDateKey === todayKey &&
-          match.pendingTurn !== null;
+          (match.pendingTurn !== null || Boolean(match.stockWindow));
         if (isCurrentDay || isAlreadyDeferredToday) {
           const privateDoc = pSnap.data();
           const accountMeta = sSnap.data().accountMeta || createInitialAccountMeta();
@@ -2018,7 +2036,7 @@ export function createApp({
           return { match, privateDoc, accountMeta, viewerRole, viewerUid, dayInfo: null };
         }
 
-        const gs = new GameState({ persistLocal: false });
+        const gs = new GameState({ persistLocal: false, lotteryRandomInt: randomIntFn });
         gs.hydrate(match, { silent: true });
         overlayPrivateActiveStates(gs, privateDoc);
         gs.state.collection.dateMemories = deepClone(privateDoc.dateMemories || []);
@@ -2040,6 +2058,7 @@ export function createApp({
             museumItems: rollCheck.dayInfo.museumItems,
             prevPriceIndex: rollCheck.dayInfo.prevPriceIndex,
             newPriceIndex: rollCheck.dayInfo.newPriceIndex,
+            lotteryDraw: rollCheck.dayInfo.lotteryDraw || null,
             seasonSummary: rollCheck.dayInfo.seasonSummary || null
           };
         }
@@ -2354,7 +2373,7 @@ export function createApp({
           };
         }
 
-        const gs = new GameState({ persistLocal: false });
+        const gs = new GameState({ persistLocal: false, lotteryRandomInt: randomIntFn });
         gs.hydrate(match, { silent: true });
         overlayPrivateActiveStates(gs, privateDoc);
         gs.state.mode = 'online';
@@ -2370,6 +2389,7 @@ export function createApp({
         let extra = preRoll.dayInfo ? { dayInfo: preRoll.dayInfo } : {};
 
         const requireActiveTurnPlayer = () => {
+          if (gs.state.stockWindow) throw makeHttpError(409, '請先完成開盤前的新聞交易。', 'stock_window_open');
           if (viewerRole === 'guest') {
             throw makeHttpError(403, '訪客模式僅供觀戰，無法進行遊戲操作。', 'guest_forbidden');
           }
@@ -2487,6 +2507,18 @@ export function createApp({
             gs.state.currentPlayer = 0;
           }
           gs.addLog('廖老師已解除冰冰角色綁定，等待重新認領與核准。', 'info');
+        } else if (type === 'stockWindowDecision') {
+          requireCoupleMember();
+          const playerIdx = gs.state.players.findIndex(player => player.roleKey === viewerRole);
+          const dayInfo = gs.resolveStockWindow(playerIdx, payload.windowId, payload);
+          if (!dayInfo) throw makeHttpError(409, '交易未完成，請確認報價、持股和剩餘交易機會。', 'stock_window_rejected');
+          if (dayInfo.newDayTriggered) extra.dayInfo = dayInfo;
+        } else if (type === 'stockTrade') {
+          requireCoupleMember();
+          const playerIdx = gs.state.players.findIndex(player => player.roleKey === viewerRole);
+          if (!gs.tradeStock(playerIdx, payload.symbol, payload.side, payload.price, payload.date)) {
+            throw makeHttpError(409, '交易未完成，請確認報價、現金和持股，並等候目前回合結算。', 'stock_trade_rejected');
+          }
         } else if (type === 'selectDice') {
           requireActiveTurnPlayer();
           const cnt = payload.count;
@@ -2502,16 +2534,39 @@ export function createApp({
           if (actor.rollsLeft <= 0) {
             throw makeHttpError(409, `今日 ${actor.name} 的 3 次擲骰已用完，請等台灣時間 00:00 恢復！`, 'no_rolls_left');
           }
-          let count = Number(gs.state.selectedDiceCount) || 1;
-          if (count === 2 && actor.items.dice2 > 0) actor.items.dice2 -= 1;
-          else if (count === 3 && actor.items.dice3 > 0) actor.items.dice3 -= 1;
-          else count = 1;
-          const serverDice = Array.from({ length: count }, () => randomDieFn());
-          const pt = gs.beginTurnRoll(serverDice, { bypassLock: true });
+          const movementCard = payload.movementCard ?? null;
+          let serverDice = null;
+          if (movementCard === null) {
+            let count = Number(gs.state.selectedDiceCount) || 1;
+            if (count === 2 && actor.items.dice2 > 0) actor.items.dice2 -= 1;
+            else if (count === 3 && actor.items.dice3 > 0) actor.items.dice3 -= 1;
+            else count = 1;
+            serverDice = Array.from({ length: count }, () => randomDieFn());
+          } else if (!gs.canUseMovementCard(movementCard, payload.points, gs.state.currentPlayer)) {
+            throw makeHttpError(400, '道具不足或選擇的點數無效。', 'invalid_movement_card');
+          }
+          const pt = gs.beginTurnRoll(serverDice, { bypassLock: true, movementCard, points: payload.points });
           if (!pt) {
             throw makeHttpError(409, '無法開始擲骰，請重新同步狀態。', 'roll_failed');
           }
-          extra.rolled = { dice: serverDice, sum: pt.sum, actorIdx: pt.actorIdx, turnId: pt.turnId };
+          extra.rolled = { dice: pt.dice, sum: pt.sum, actorIdx: pt.actorIdx, turnId: pt.turnId };
+        } else if (type === 'lotteryDecision') {
+          requireActiveTurnPlayer();
+          if (!gs.resolveLotteryVisit(payload.decision, payload.turnId, payload.number)) {
+            throw makeHttpError(409, '無法完成購票，請確認現金、購買次數及回合狀態。', 'lottery_rejected');
+          }
+          const dayInfo = finishQueueIfEmpty(gs);
+          if (dayInfo?.newDayTriggered) extra.dayInfo = dayInfo;
+        } else if (type === 'shopDecision' || type === 'stayDecision') {
+          requireActiveTurnPlayer();
+          const resolved = type === 'shopDecision'
+            ? gs.resolveShopVisit(payload.decision, payload.turnId)
+            : gs.resolveStayDecision(payload.decision, payload.turnId);
+          if (!resolved) {
+            throw makeHttpError(400, '目前無法完成這項選擇，請確認點券或回合狀態。', 'invalid_visit_decision');
+          }
+          const dayInfo = finishQueueIfEmpty(gs);
+          if (dayInfo?.newDayTriggered) extra.dayInfo = dayInfo;
         } else if (type === 'stepAck') {
           requireActiveTurnPlayer();
           const pt = gs.state.pendingTurn;
@@ -2980,6 +3035,7 @@ export function createApp({
             museumItems: extra.dayInfo.museumItems,
             prevPriceIndex: extra.dayInfo.prevPriceIndex,
             newPriceIndex: extra.dayInfo.newPriceIndex,
+            lotteryDraw: extra.dayInfo.lotteryDraw || null,
             seasonSummary: extra.dayInfo.seasonSummary || null
           };
         }
