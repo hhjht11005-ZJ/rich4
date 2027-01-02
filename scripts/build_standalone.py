@@ -49,7 +49,7 @@ def strip_esm(code: str) -> str:
 def main() -> None:
     assets_dir = REPO_DIR / "assets"
     assets_payload = {
-        "map": img_to_webp_data_uri(assets_dir / "map_taiwan_hq.webp"),
+        "map": img_to_webp_data_uri(assets_dir / "map_taiwan_stone.webp"),
         "buildings": [
             img_to_webp_data_uri(assets_dir / "buildings" / f"b{i}.png", quality=94)
             for i in range(1, 6)
@@ -57,6 +57,9 @@ def main() -> None:
         "specialBuildings": {
             name: img_to_webp_data_uri(assets_dir / "buildings" / f"{name}.png", quality=94)
             for name in ("mall", "museum", "park", "stall", "lottery")
+        } | {
+            f"{name}Annex": img_to_webp_data_uri(assets_dir / "buildings" / f"{name}-annex.png", quality=94)
+            for name in ("mall", "museum", "park")
         },
         "characters": {
             name: img_to_webp_data_uri(assets_dir / "characters" / f"{name}.png", quality=90)

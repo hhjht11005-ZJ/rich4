@@ -356,3 +356,29 @@ export const INITIAL_BOARD_TILES = [
     photoQuizSlot: { locked: true, note: '待接 Google 相簿真實旅遊照片題（僅雙人可見）' }
   }
 ];
+
+
+// 車道使用細格線；只有這 36 個景點會觸發停靠結算。
+const BOARD_ROAD_GRID = 10;
+const STONE_STOP_OVERRIDES = {
+  1: { y: 120 },
+  2: { x: 1170, y: 120 },
+  3: { x: 1210, y: 120 },
+  25: { x: 400 }
+};
+for (const tile of INITIAL_BOARD_TILES) {
+  tile.x = Math.round(tile.x / BOARD_ROAD_GRID) * BOARD_ROAD_GRID;
+  tile.y = Math.round(tile.y / BOARD_ROAD_GRID) * BOARD_ROAD_GRID;
+  Object.assign(tile, STONE_STOP_OVERRIDES[tile.id]);
+}
+
+export function getBoardRoadLink(from, to) {
+  const between = (a, b) => Math.round((a + b) / (2 * BOARD_ROAD_GRID)) * BOARD_ROAD_GRID;
+  if (from.x === to.x || from.y === to.y) return [from, to];
+  if (Math.abs(to.x - from.x) >= Math.abs(to.y - from.y)) {
+    const x = between(from.x, to.x);
+    return [from, { x, y: from.y }, { x, y: to.y }, to];
+  }
+  const y = between(from.y, to.y);
+  return [from, { x: from.x, y }, { x: to.x, y }, to];
+}

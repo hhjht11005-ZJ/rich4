@@ -9,7 +9,7 @@ import { BoardRenderer } from './render/boardRenderer.js';
 import { UIController } from './render/uiController.js';
 
 const DEFAULT_ASSET_SRCS = {
-  map: 'assets/map_taiwan.webp',
+  map: 'assets/map_taiwan_stone.webp',
   buildings: [
     'assets/buildings/b1.png',
     'assets/buildings/b2.png',
@@ -22,7 +22,10 @@ const DEFAULT_ASSET_SRCS = {
     museum: 'assets/buildings/museum.png',
     park: 'assets/buildings/park.png',
     stall: 'assets/buildings/stall.png',
-    lottery: 'assets/buildings/lottery.png'
+    lottery: 'assets/buildings/lottery.png',
+    mallAnnex: 'assets/buildings/mall-annex.png',
+    museumAnnex: 'assets/buildings/museum-annex.png',
+    parkAnnex: 'assets/buildings/park-annex.png'
   },
   characters: {
     tudigong: 'assets/characters/tudigong.png',

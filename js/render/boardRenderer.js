@@ -3,16 +3,50 @@
  *
  * 分層設計：
  * - Layer 1：底圖層（離屏 Alpha 四邊羽化無縫海面 + 柔和波光）
- * - Layer 2：路徑層（環島光帶、淡化空地基座、纖細大廣場、2.5D 圓盤底座與右下緣金色 $ 觀光入股徽章）
+ * - Layer 2：路徑層（沿岸石板路、淡化空地基座、纖細大廣場、方形石板停靠格與右下緣金色 $ 觀光入股徽章）
  * - Layer 3：微縮建築與載具層（一般 Lv1–Lv5 微縮比例、連續地段大型地標與底部名牌、Civic 11 / 黑 150 載具）
  * - Layer 4：防碰撞外側標籤與特效層（2D AABB 排斥求解、引線、跳動黃箭頭、浮動金額、3D 骰子）
  *   - 全觀模式：優先呈現簡短名稱與入股星標（防擁擠）
  *   - 跟隨模式：呈現名稱、等級與過路費
  *   - 當前格／懸停格永遠最後繪製，受金色邊框保護
  */
-import { WORLD_WIDTH, WORLD_HEIGHT } from '../data/boardData.js';
+import { WORLD_WIDTH, WORLD_HEIGHT, getBoardRoadLink } from '../data/boardData.js';
 import { GRAND_BUILDINGS_CONFIG, NPC_CONFIG, ITEM_SHOP, LOTTERY } from '../data/playersConfig.js';
 import { audioFx } from '../engine/audioFx.js';
+
+// 直線地段預留共用用地。其他地段仍用原比例的主館與附屬設施。
+const NORTH_GRAND_SITE = { x: 1230, y: 245, maxWidth: 46, maxHeight: 44 };
+const SOUTH_GRAND_SITE = { x: 454, y: 575, maxWidth: 42, maxHeight: 38 };
+const LANDMARK_SITES = new Map([
+  ['1,2', NORTH_GRAND_SITE],
+  ['2,3', NORTH_GRAND_SITE],
+  ['1,2,3', NORTH_GRAND_SITE],
+  ['2,3,4', NORTH_GRAND_SITE],
+  ['23,24', SOUTH_GRAND_SITE],
+  ['24,25', SOUTH_GRAND_SITE],
+  ['23,24,25', SOUTH_GRAND_SITE]
+]);
+
+function makeStoneRoad(tiles) {
+  const links = tiles.map((tile, i) => getBoardRoadLink(tile, tiles[(i + 1) % tiles.length])
+    .filter((point, j, link) => !j || point.x !== link[j - 1].x || point.y !== link[j - 1].y));
+  const points = links.flatMap(link => link.slice(0, -1));
+  const path = new Path2D();
+  const towards = (point, other) => {
+    const distance = Math.hypot(other.x - point.x, other.y - point.y);
+    const t = Math.min(7 / distance, 0.43);
+    return { x: point.x + (other.x - point.x) * t, y: point.y + (other.y - point.y) * t };
+  };
+  points.forEach((point, i) => {
+    const enter = towards(point, points.at(i - 1));
+    const exit = towards(point, points[(i + 1) % points.length]);
+    if (i) path.lineTo(enter.x, enter.y);
+    else path.moveTo(enter.x, enter.y);
+    path.quadraticCurveTo(point.x, point.y, exit.x, exit.y);
+  });
+  path.closePath();
+  return { path, links };
+}
 
 export class BoardRenderer {
   constructor(canvas, gameState, assets, onTileClick) {
@@ -21,6 +55,7 @@ export class BoardRenderer {
     this.game = gameState;
     this.assets = assets;
     this.onTileClick = onTileClick;
+    this.stoneRoad = makeStoneRoad(gameState.state.tiles);
     this.npcVisuals = new Map();
     this.npcAnimationState = null;
     this.npcVisualGame = gameState;
@@ -314,16 +349,10 @@ export class BoardRenderer {
       }
     }
     if (bestDist < 23) return best;
-    for (const gb of Object.values(this.game.state.grandBuildings || {})) {
-      const layout = this.getGrandBuildingLayout(gb);
-      if (!layout) continue;
-      const x = w.x - layout.x;
-      const y = w.y - layout.y - x * layout.slope;
-      if (Math.abs(x) > layout.width / 2 || y < -layout.height || y > 0) continue;
-      return layout.plots.reduce((nearest, plot) =>
-        Math.hypot(w.x - plot.hx, w.y - plot.hy) < Math.hypot(w.x - nearest.hx, w.y - nearest.hy)
-          ? plot : nearest
-      );
+    const pieces = this.getGrandBuildingPieces();
+    for (let i = pieces.length - 1; i >= 0; i--) {
+      const { tile, x, y, width, height } = pieces[i];
+      if (Math.abs(w.x - x) <= width / 2 && w.y >= y - height && w.y <= y) return tile;
     }
     return best;
   }
@@ -382,6 +411,7 @@ export class BoardRenderer {
       if (this.pointers.size === 0 && !this.dragMoved) {
         const rect = this.canvas.getBoundingClientRect();
         const hit = this.hitTestTile(e.clientX - rect.left, e.clientY - rect.top);
+        this.grandHighlight = hit?.grandId ? { id: hit.grandId, until: this.elapsed + 4 } : null;
         if (hit && this.onTileClick) this.onTileClick(hit);
       }
     };
@@ -692,7 +722,7 @@ export class BoardRenderer {
     const fromT = this.game.state.tiles[fromId];
     const toT = this.game.state.tiles[toId];
     const pv = this.playerVisual[playerIdx];
-    pv.facing = toT.x >= fromT.x ? 1 : -1;
+    if (toT.x !== fromT.x) pv.facing = toT.x > fromT.x ? 1 : -1;
 
     if (this.reducedMotion || durationMs <= 20) {
       pv.x = toT.x;
@@ -701,13 +731,29 @@ export class BoardRenderer {
       return Promise.resolve();
     }
 
+    const link = toId === (fromId + 1) % this.stoneRoad.links.length
+      ? this.stoneRoad.links[fromId]
+      : this.stoneRoad.links[toId].slice().reverse();
+    const lengths = link.slice(1).map((point, i) =>
+      Math.abs(point.x - link[i].x) + Math.abs(point.y - link[i].y));
+    const totalLength = lengths.reduce((total, length) => total + length, 0);
+
     return new Promise((resolve) => {
       const start = performance.now();
       const step = (now) => {
         const t = Math.min(1, (now - start) / durationMs);
         const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        pv.x = fromT.x + (toT.x - fromT.x) * ease;
-        pv.y = fromT.y + (toT.y - fromT.y) * ease;
+        let remaining = totalLength * ease;
+        let segment = 0;
+        while (segment < lengths.length - 1 && remaining > lengths[segment]) {
+          remaining -= lengths[segment++];
+        }
+        const from = link[segment];
+        const to = link[segment + 1];
+        const progress = remaining / lengths[segment];
+        pv.x = from.x + (to.x - from.x) * progress;
+        pv.y = from.y + (to.y - from.y) * progress;
+        if (to.x !== from.x) pv.facing = to.x > from.x ? 1 : -1;
         pv.hopZ = Math.sin(t * Math.PI) * 24;
         if (t < 1) requestAnimationFrame(step);
         else {
@@ -750,12 +796,9 @@ export class BoardRenderer {
 
     this.drawLayer1Map(ctx);
     this.drawLayer2PathAndTiles(ctx);
-    const landmarks = Object.values(this.game.state.grandBuildings || {})
-      .map(building => this.getGrandBuildingLayout(building))
-      .filter(Boolean)
-      .sort((a, b) => a.y - b.y);
+    const landmarks = this.getGrandBuildingPieces();
     for (const landmark of landmarks) this.drawGrandBuilding(ctx, landmark);
-    this.drawTileDiscs(ctx);
+    this.drawStoneStops(ctx);
     this.drawLayer3BuildingsAndTokens(ctx);
     this.drawLayer4LabelsAndEffects(ctx, landmarks);
     this.drawNpcs(ctx);
@@ -824,23 +867,14 @@ export class BoardRenderer {
 
   drawLayer2PathAndTiles(ctx) {
     const tiles = this.game.state.tiles;
-    const isFollow = this.cameraMode === 'follow';
-    const tinyFull = !isFollow && this.camZoom < 0.52;
-    // 2a. 環島連結虛線光帶
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.beginPath();
-    tiles.forEach((t, i) => (i === 0 ? ctx.moveTo(t.x, t.y) : ctx.lineTo(t.x, t.y)));
-    ctx.closePath();
-    ctx.strokeStyle = 'rgba(84, 52, 20, 0.55)';
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 240, 178, 0.85)';
-    ctx.lineWidth = 3.5;
-    ctx.setLineDash([8, 8]);
-    ctx.lineDashOffset = this.reducedMotion ? 0 : -this.elapsed * 14;
-    ctx.stroke();
+    for (const [width, color] of [[17, '#55452959'], [13, '#a68c5a'], [10, '#ebd9ae'], [2, '#fff1c6']]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke(this.stoneRoad.path);
+    }
     ctx.restore();
 
     // 相鄰未合併同主地段提示虛線（提醒玩家可蓋大型特殊建築）
@@ -921,10 +955,13 @@ export class BoardRenderer {
 
   }
 
-  drawTileDiscs(ctx) {
+  drawStoneStops(ctx) {
     const { tiles } = this.game.state;
     const activeTileId = this.game.activePlayer.pos;
-    // 2c. 2.5D 圓盤格子（當前格排到最後繪製，受金框保護）
+    const selectedGrandId = tiles[this.hoveredTileId]?.grandId ||
+      (this.elapsed < this.focusUntil ? tiles[this.focusTileId]?.grandId : null) ||
+      (this.grandHighlight?.until > this.elapsed ? this.grandHighlight.id : null);
+    // 當前格排到最後繪製，受金框保護。
     const sortedTiles = [...tiles].sort((a, b) => {
       if (a.id === activeTileId) return 1;
       if (b.id === activeTileId) return -1;
@@ -935,83 +972,42 @@ export class BoardRenderer {
       const isFocused = this.focusTileId === t.id && this.elapsed < this.focusUntil;
       const isActiveStanding = t.id === activeTileId;
       const isHovered = this.hoveredTileId === t.id;
-      const rx = t.type === 'start' ? 23 : isActiveStanding ? 21 : 19;
-      const ry = t.type === 'start' ? 14 : isActiveStanding ? 12.5 : 11;
+      const isGrandHighlighted = Boolean(selectedGrandId && t.grandId === selectedGrandId);
+      const size = t.type === 'start' ? 37 : 33;
+      const half = size / 2;
+      const selected = isActiveStanding || isGrandHighlighted || isFocused;
+      const tint = t.type === 'start' ? '#f5ca74' : t.type === 'chance' ? '#b8d9ad'
+        : t.type === 'news' ? '#b7d7e1' : '#eee0bb';
+      const gradient = ctx.createLinearGradient(0, t.y - half, 0, t.y + half);
+      gradient.addColorStop(0, '#fff9e8');
+      gradient.addColorStop(1, tint);
 
       ctx.save();
-      if (isFocused) {
-        const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 7);
-        ctx.strokeStyle = `rgba(255, 212, 59, ${0.55 + pulse * 0.45})`;
-        ctx.lineWidth = 4.5;
-        ctx.beginPath();
-        ctx.ellipse(t.x, t.y, rx + 8 + pulse * 4, ry + 5 + pulse * 3, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // 硬陰影偏移
-      ctx.fillStyle = 'rgba(26, 36, 46, 0.42)';
-      ctx.beginPath();
-      ctx.ellipse(t.x + 2.5, t.y + 4.5, rx, ry, 0, 0, Math.PI * 2);
+      roundRect(ctx, t.x - half, t.y - half + 3, size, size, 6);
+      ctx.fillStyle = '#55492f6e';
       ctx.fill();
-
-      // 圓盤側壁
-      const sideFill =
-        t.type === 'start' ? '#B98204' :
-        t.type === 'chance' ? '#25704A' :
-        t.type === 'news' ? '#1E5490' :
-        t.grandId ? '#B9A372' :
-        t.owner === 0 ? '#114A9B' :
-        t.owner === 1 ? '#991E20' : '#B9A372';
-
-      ctx.fillStyle = sideFill;
-      ctx.beginPath();
-      ctx.ellipse(t.x, t.y + 3.5, rx, ry, 0, 0, Math.PI * 2);
+      roundRect(ctx, t.x - half, t.y - half, size, size, 6);
+      ctx.fillStyle = gradient;
       ctx.fill();
-
-      // 圓盤頂面
-      const topFill =
-        t.type === 'start' ? '#FFD43B' :
-        t.type === 'chance' ? '#3CA86C' :
-        t.type === 'news' ? '#3182CE' :
-        t.grandId ? '#FDF4DC' :
-        t.owner === 0 ? '#DCEBFF' :
-        t.owner === 1 ? '#FFE0E1' : '#FDF4DC';
-
-      ctx.fillStyle = topFill;
-      ctx.strokeStyle = isActiveStanding ? '#F2B705' : isHovered ? '#FFFFFF' : '#4E2B10';
-      ctx.lineWidth = isActiveStanding ? 3.8 : isHovered ? 3 : 2.2;
-      ctx.beginPath();
-      ctx.ellipse(t.x, t.y, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = selected ? '#d89a22' : isHovered ? '#fff9e7' : '#8a7a52';
+      ctx.lineWidth = selected || isHovered ? 2.5 : 1.3;
       ctx.stroke();
 
       if (t.type === 'land' && t.owner !== null && !t.grandId) {
-        ctx.strokeStyle = t.owner === 0 ? '#1D6FE2' : '#D63638';
+        ctx.strokeStyle = this.game.state.players[t.owner].color;
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.ellipse(t.x, t.y, rx - 4, ry - 2.6, 0, 0, Math.PI * 2);
+        ctx.moveTo(t.x - 7, t.y + 11);
+        ctx.lineTo(t.x + 7, t.y + 11);
         ctx.stroke();
       }
 
+      const label = { start: '起點', chance: '機會', news: '新聞' }[t.type] ?? String(t.id).padStart(2, '0');
+      ctx.fillStyle = t.type === 'news' ? '#2b4c57' : t.type === 'chance' ? '#345135' : '#483627';
+      ctx.font = 'bold 12px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      if (t.type === 'start') {
-        ctx.font = 'bold 11px "Noto Sans TC", sans-serif';
-        ctx.fillStyle = '#4E2B10';
-        ctx.fillText('起點', t.x, t.y + 0.5);
-      } else if (t.type === 'chance') {
-        ctx.font = 'bold 11.5px "Noto Sans TC", sans-serif';
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText('機會', t.x, t.y + 0.5);
-      } else if (t.type === 'news') {
-        ctx.font = 'bold 11.5px "Noto Sans TC", sans-serif';
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillText('新聞', t.x, t.y + 0.5);
-      } else {
-        ctx.font = 'bold 10px monospace';
-        ctx.fillStyle = '#4E2B10';
-        ctx.fillText(String(t.id), t.x, t.y + 0.5);
-      }
+      ctx.fillText(label, t.x, t.y + 0.5);
 
       // 觀光入股股利標記（低干擾金色「$」徽章，不佔建築空間！）
       if (t.type === 'land' && t.owner !== null && t.isFactory) {
@@ -1198,22 +1194,11 @@ export class BoardRenderer {
       }
     ];
     for (const t of tiles) {
-      obstacles.push({ x: t.x - 19, y: t.y - 11, w: 38, h: 22 });
+      obstacles.push({ x: t.x - 18, y: t.y - 18, w: 36, h: 37 });
     }
 
-    // 地標沿地段傾斜，分段記錄輪廓，避免標籤被整塊外框推離棋格。
-    for (const { x, y, width, height, slope } of landmarks) {
-      const segmentWidth = width / 3;
-      for (let i = 0; i < 3; i++) {
-        const left = -width / 2 + i * segmentWidth;
-        const dy = Math.min(left * slope, (left + segmentWidth) * slope);
-        obstacles.push({
-          x: x + left,
-          y: y + dy - height,
-          w: segmentWidth,
-          h: height + Math.abs(segmentWidth * slope)
-        });
-      }
+    for (const { x, y, width, height, main } of landmarks) {
+      obstacles.push({ x: x - width / 2, y: y - height, w: width, h: height + (main ? 14 : 0) });
     }
 
     const pad = 3;
@@ -1412,37 +1397,74 @@ export class BoardRenderer {
     this.drawBoardDice(ctx);
   }
 
-  getGrandBuildingLayout(gb) {
-    const plots = gb.tileIds.map(id => this.game.state.tiles[id]).filter(Boolean);
-    if (plots.length < 2) return null;
-    const west = plots.reduce((a, b) => a.hx < b.hx ? a : b);
-    const east = plots.reduce((a, b) => a.hx > b.hx ? a : b);
-    const span = east.hx - west.hx;
-    const x = (west.hx + east.hx) / 2;
-    // 沿地段調整屋腳的方向，保留直立牆面；近乎南北向的地段改用縱深承接。
-    const slope = span < 24 ? 0 : Math.max(-0.42, Math.min(0.42, (east.hy - west.hy) / span));
-    const depths = plots.map(plot => plot.hy - (plot.hx - x) * slope);
-    const front = Math.max(...depths);
-    const depth = front - Math.min(...depths);
-    const growth = Math.max(0, Math.min(2, gb.level - 1));
-    const width = Math.max(47, span + 14) + growth * 5;
-    const height = Math.max(plots.length === 3 ? 48 : 38, depth + 18, width / 2.2) + growth * 4;
-    return { gb, plots, x, y: front + 7, width, height, slope };
+  getGrandBuildingPieces() {
+    return Object.values(this.game.state.grandBuildings || {})
+      .flatMap(gb => this.getGrandBuildingLayout(gb))
+      .sort((a, b) => a.y - b.y);
   }
 
-  drawGrandBuilding(ctx, { gb, x, y, width, height, slope }) {
-    const img = this.assets.specialBuildings?.[gb.type];
-    if (!img?.naturalWidth) return;
+  getGrandBuildingLayout(gb) {
+    const plots = gb.tileIds.map(id => this.game.state.tiles[id]).filter(Boolean);
+    if (plots.length < 2) return [];
+    const site = LANDMARK_SITES.get(plots.map(tile => tile.id).sort((a, b) => a - b).join(','));
+    const growth = Math.max(0, Math.min(2, gb.level - 1));
+    if (site) {
+      const img = this.assets.specialBuildings[gb.type];
+      if (!img?.naturalWidth) return [];
+      const ratio = img.naturalWidth / img.naturalHeight;
+      const maxHeight = Math.min(site.maxHeight, site.maxWidth / ratio);
+      const height = maxHeight * (0.82 + 0.09 * growth);
+      return [{ gb, tile: plots[Math.floor((plots.length - 1) / 2)], main: true, img, site,
+        x: site.x, y: site.y, width: height * ratio, height }];
+    }
+
+    let mainTile = plots[Math.floor((plots.length - 1) / 2)];
+    // 彩券行已佔用基隆廟口靠車道的空地，主館改放同一組的下一格。
+    if (mainTile.id === 3) mainTile = plots.find(plot => plot.id !== 3 && plot.id > 3) ?? plots[0];
+    return plots.flatMap(tile => {
+      const main = tile === mainTile;
+      const img = this.assets.specialBuildings[main ? gb.type : `${gb.type}Annex`];
+      if (!img?.naturalWidth) return [];
+      const height = main ? (gb.type === 'park' ? 39 : 36) + growth * 4 : 22 + growth * 2;
+      const x = tile.id === 3 ? tile.hx + 3 : tile.hx;
+      // 基隆避開彩券行，赤崁樓旁的設施往南留出與下一格的間距。
+      const y = tile.hy + (tile.id === 3 ? 39 : tile.id === 25 ? 19 : 1);
+      return [{ gb, tile, main, img, x, y, width: height * img.naturalWidth / img.naturalHeight, height }];
+    });
+  }
+
+  drawGrandBuilding(ctx, { gb, main, img, x, y, width, height, site }) {
     const time = this.buildPopTimers[gb.id];
     const pop = this.reducedMotion || time === undefined ? 1 : Math.min(1, 0.48 + time * 1.3);
 
     ctx.save();
     ctx.translate(x, y);
-    ctx.transform(1, slope, 0, 1, 0, 0);
+    if (site) {
+      // 窄石板廣場順著既有底圖，保留建築原始比例與固定用地邊界。
+      const edge = site.maxWidth / 2;
+      ctx.beginPath();
+      ctx.moveTo(-edge - 3, 1);
+      ctx.lineTo(0, -14);
+      ctx.lineTo(edge + 3, 1);
+      ctx.lineTo(0, 14);
+      ctx.closePath();
+      ctx.fillStyle = '#e4cd9e';
+      ctx.strokeStyle = '#7a6644';
+      ctx.lineWidth = 1.4;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-edge + 7, 1);
+      ctx.lineTo(0, 9);
+      ctx.lineTo(edge - 7, 1);
+      ctx.strokeStyle = '#bd9e6b';
+      ctx.stroke();
+    }
     ctx.scale(pop, pop);
     ctx.drawImage(img, -width / 2, -height, width, height);
     ctx.restore();
 
+    if (!main) return;
     const name = { mall: '購物', museum: '博物', park: '樂園' }[gb.type];
     if (!name) return;
     ctx.save();
